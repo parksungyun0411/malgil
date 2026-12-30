@@ -9,7 +9,7 @@ import { glyphParts, partCenter } from '../src/glyph.js';
 import { TEXT } from '../src/i18n.js';
 import { CHO, JUNG, JONG, compose } from '../src/hangul.js';
 
-const level = () => loadLevel(LEVELS.find((l) => l.id === '2-3'));
+const level = () => loadLevel(LEVELS.find((l) => l.id === '2-5'));
 
 test('두고, 되돌리고, 처음으로', () => {
   const s = createSession(level());

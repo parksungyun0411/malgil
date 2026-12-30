@@ -5,6 +5,7 @@ import { WORDS, WORD_INFO } from '../src/words.js';
 import { act, loadLevel, isWon, parseBoard } from '../src/engine.js';
 import { solve, survey } from '../src/solver.js';
 import { isSyllable } from '../src/hangul.js';
+import { TEXT } from '../src/i18n.js';
 import { crop, forgeEndless, seedFrom } from '../src/forge.js';
 
 const replay = (level, moves) => moves.reduce((cells, i) => {
@@ -37,6 +38,17 @@ test('각 장의 첫 판은 그 장의 규칙을 반드시 쓴다', () => {
   for (const ch of CHAPTERS) if (rule[ch.id]) assert.ok(solve(loadLevel(ch.levels[0])).rules.includes(rule[ch.id]), ch.id);
 });
 
+test('규칙은 처음 쓰이는 판에 안내문이 있고, 그 전에는 어떤 수로도 일어나지 않는다', () => {
+  const met = new Set();
+  for (const lv of LEVELS) {
+    const level = loadLevel(lv);
+    const used = new Set(solve(level).rules);
+    for (const rule of survey(level).rules) if (!met.has(rule)) assert.ok(used.has(rule) && TEXT.ko.notes[lv.id], `${lv.id} 에서 ${rule}`);
+    for (const rule of used) met.add(rule);
+  }
+  assert.deepEqual([...met].sort(), Object.keys(TEXT.ko.ruleNames).sort());
+});
+
 test('5수가 넘는 판에는 모두 막다른 길이 있다', () => {
   for (const lv of LEVELS.filter((l) => l.par > 5)) assert.ok(survey(loadLevel(lv)).dead > 0.3, lv.id);
 });
@@ -58,7 +70,7 @@ test('풀이기는 풀 수 없는 판에 null 을, 이미 완성된 판에 빈 �
 
 test('풀이기는 가장 짧은 길을 찾는다', () => {
   // 더 짧은 수순이 없는지 모든 수순을 직접 늘어놓아 확인한다
-  for (const id of ['1-5', '2-6', '3-5', '5-4']) {
+  for (const id of ['1-5', '2-6', '3-4', '5-4']) {
     const lv = LEVELS.find((l) => l.id === id);
     const level = loadLevel(lv);
     let layer = [level.cells];
