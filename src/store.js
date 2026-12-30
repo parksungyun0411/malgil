@@ -1,5 +1,5 @@
 // 진행 저장. 저장소를 쓸 수 없는 환경에서는 이번 방문 동안만 기억한다.
-const KEY = 'malgil';
+export const KEY = 'malgil';
 const EMPTY = { best: {}, last: '1-1', lang: null, sound: true, endless: null, longest: 0, daily: null, going: null };
 
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -10,7 +10,7 @@ const VALID = {
   last: (v) => typeof v === 'string',
   lang: (v) => v === 'ko' || v === 'en',
   sound: (v) => typeof v === 'boolean',
-  endless: (v) => isRecord(v) && Number.isSafeInteger(v.seed) && v.seed >= 0 && isCount(v.stage),
+  endless: (v) => isRecord(v) && Number.isSafeInteger(v.seed) && v.seed >= 0 && v.seed < 1e10 && isCount(v.stage) && v.stage < 1e4,
   longest: isCount,
   daily: (v) => isRecord(v) && typeof v.date === 'string' && Array.isArray(v.done) && v.done.every(isCount),
   going: (v) => isRecord(v) && typeof v.at === 'string' && Array.isArray(v.moves) && v.moves.every((i) => i === 0 || isCount(i)),
@@ -24,23 +24,38 @@ function clean(saved) {
   return data;
 }
 
+// 탭을 여러 개 열어 두면 저장된 값이 더 새로울 수 있다. 기록은 양쪽을 합치고, 나머지는 새로 정한 쪽을 따른다.
+const JOIN = {
+  best: (now, old) => ({ ...old, ...Object.fromEntries(Object.entries(now).map(([id, n]) => [id, Math.min(n, old[id] ?? n)])) }),
+  longest: (now, old) => Math.max(now, old),
+  daily: (now, old) => (now && now.date === old?.date ? { ...now, done: [...new Set([...old.done, ...now.done])] } : now ?? old),
+};
+const join = (k, now, old) => (JOIN[k] ? JOIN[k](now, old) : now);
+
 export function createStore(storage) {
-  let data = clean(null);
-  try {
-    data = clean(JSON.parse(storage.getItem(KEY)));
-  } catch { /* 저장된 값이 없거나 깨졌으면 처음 상태로 시작한다 */ }
-  return {
+  const data = clean(null);
+  const store = {
     get: (k) => data[k],
+    /** 다른 탭이 저장한 값을 들인다. 저장된 값이 없거나 깨졌으면 지금 값을 그대로 쓴다. */
+    refresh() {
+      let saved = null;
+      try { saved = JSON.parse(storage.getItem(KEY)); } catch { /* 아래에서 거른다 */ }
+      if (!isRecord(saved)) return;
+      for (const [k, v] of Object.entries(clean(saved))) data[k] = join(k, v, data[k]);
+    },
     set(k, v) {
-      data[k] = v;
+      store.refresh();
+      data[k] = join(k, v, data[k]);
       try { storage.setItem(KEY, JSON.stringify(data)); } catch { /* 저장이 막혀 있으면 메모리에만 둔다 */ }
     },
     /** 판을 끝냈을 때 부른다. 더 적은 수로 풀었을 때만 바꾼다. */
     record(id, count) {
       const old = data.best[id];
-      if (old === undefined || count < old) this.set('best', { ...data.best, [id]: count });
+      if (old === undefined || count < old) store.set('best', { ...data.best, [id]: count });
     },
   };
+  store.refresh();
+  return store;
 }
 
 /** 이어서 할 판. 마지막으로 연 판부터 뒤로, 없으면 처음부터 아직 못 푼 판을 찾는다. 다 풀었으면 마지막 판. */

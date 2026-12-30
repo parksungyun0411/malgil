@@ -269,6 +269,61 @@ if (main) {
   console.log('깨진 주소와 저장값 확인');
 }
 
+// 7. 다시 그린 뒤의 초점과 종이 위 초점 테두리, 탭 두 개를 번갈아 쓰기
+if (main) {
+  const page = await open('초점', { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  const onLang = () => page.evaluate(() => document.activeElement.dataset.do === 'lang');
+  const level = loadLevel(LEVELS[0]);
+  await page.goto(url);
+  for (const where of ['목록', '판', '다 푼 판']) {
+    if (where === '판') await page.goto(`${url}#1-1`);
+    if (where === '다 푼 판') await playOut(page, level, where);
+    await page.focus('[data-do=lang]');
+    await page.keyboard.press('Enter');
+    check(await onLang(), `${where}: 언어를 바꾼 뒤 초점을 잃음`);
+    await page.keyboard.press('Enter');
+  }
+  const light = (rgb) => rgb.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const [hash, target, part, paper] of [['#', '.slot', null, '.sheet'], ['#1-1', '.piece', '::before', '.stage'], ['#1-1', '.page > button', null, '#book']]) {
+    await page.goto(url + hash);
+    if (paper === '#book') await page.click('[data-do=rules]');
+    await page.waitForSelector(target);
+    await page.keyboard.press('Shift');
+    await page.focus(target);
+    const [ring, back] = await page.evaluate(([a, p, b]) => [getComputedStyle(document.querySelector(a), p).outlineColor, getComputedStyle(document.querySelector(b)).backgroundColor], [target, part, paper]);
+    const [hi, lo] = [light(ring), light(back)].sort((x, y) => y - x);
+    check((hi + 0.05) / (lo + 0.05) >= 3, `${target}: 초점 테두리 대비 ${((hi + 0.05) / (lo + 0.05)).toFixed(2)}:1`);
+  }
+  console.log('언어를 바꾼 뒤 초점, 초점 테두리 대비 확인');
+}
+if (main) {
+  const page = await open('탭 둘', { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  await page.goto(url);
+  const other = await page.context().newPage();
+  await other.goto(url);
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('malgil')));
+  const soon = (target, selector, what) => target.waitForSelector(selector, { timeout: 3000 }).catch(() => problems.push(`탭 둘: ${what}`));
+  await page.goto(`${url}#1-1`);
+  await playOut(page, loadLevel(LEVELS[0]), '탭 둘');
+  await soon(other, '.slot.done[href="#1-1"]', '다른 탭의 목록에 푼 판이 나타나지 않음');
+  await other.click('[data-do=sound]');
+  await soon(page, '[data-do=sound][aria-pressed=false]', '소리 설정이 다른 탭에 닿지 않음');
+  check((await stored()).best['1-1'] > 0, '탭 둘: 다른 탭이 푼 기록을 지움');
+  // 한 탭에서 판을 끝내도 다른 탭이 두던 판은 남는다
+  const [mine, theirs] = ['1-2', '3-6'].map((id) => solve(loadLevel(LEVELS.find((lv) => lv.id === id))).moves);
+  await page.goto(`${url}#1-2`);
+  for (const i of mine.slice(0, -1)) await page.click(`.piece[data-at="${i}"]`);
+  await other.goto(`${url}#3-6`);
+  await other.click(`.piece[data-at="${theirs[0]}"]`);
+  await page.click(`.piece[data-at="${mine.at(-1)}"]`);
+  await page.waitForSelector('.result:not([hidden])');
+  check((await stored()).going?.at === '3-6', '탭 둘: 한 탭에서 판을 끝내자 다른 탭이 두던 판이 지워짐');
+  await other.click('[data-do=lang]');
+  await soon(page, 'html[lang=en]', '언어 설정이 다른 탭에 닿지 않음');
+  check((await page.textContent('.result')).includes('shortest road'), '탭 둘: 다 푼 판의 글이 영어로 바뀌지 않음');
+  console.log('탭 두 개 확인');
+}
+
 if (process.argv.includes('--shots')) {
   const shot = async (name, size, hash, taps = [], locale = 'ko-KR', deviceScaleFactor = 2) => {
     const page = await open(name, { viewport: size, locale, deviceScaleFactor });

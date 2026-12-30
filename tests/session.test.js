@@ -67,6 +67,32 @@ test('기록은 더 적은 수로 풀었을 때만 바뀌고 다시 열어도 �
   assert.equal(createStore(storage).get('best')['1-1'], 3);
 });
 
+test('탭 두 개가 같은 저장소를 번갈아 써도 서로의 기록을 지우지 않는다', () => {
+  const box = new Map();
+  const storage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
+  const [a, b] = [createStore(storage), createStore(storage)];
+  a.record('1-1', 5);
+  a.set('sound', false);
+  a.set('longest', 4);
+  a.set('daily', { date: '2026-12-30', done: [1] });
+  b.record('1-2', 3);
+  b.record('1-1', 7);
+  b.set('longest', 2);
+  b.set('daily', { date: '2026-12-30', done: [2] });
+  const saved = createStore(storage);
+  assert.deepEqual(saved.get('best'), { '1-1': 5, '1-2': 3 });
+  assert.equal(saved.get('sound'), false);
+  assert.equal(saved.get('longest'), 4);
+  assert.deepEqual(saved.get('daily'), { date: '2026-12-30', done: [1, 2] });
+  b.set('daily', { date: '2026-12-31', done: [3] });
+  b.set('going', null);
+  a.set('lang', 'en');
+  assert.deepEqual(createStore(storage).get('daily'), { date: '2026-12-31', done: [3] }, '지난 날의 기록이 돌아오지 않는다');
+  assert.equal(b.get('lang'), null);
+  b.refresh();
+  assert.equal(b.get('lang'), 'en');
+});
+
 test('저장소가 없거나 값이 깨져도 처음 상태로 시작한다', () => {
   const broken = createStore({ getItem: () => '{깨짐', setItem() { throw new Error('막힘'); } });
   broken.set('sound', false);
@@ -81,6 +107,8 @@ test('모양이 어긋난 저장값은 그 항목만 처음 값으로 돌린다'
   const s = load({ lang: 'fr', last: 5, sound: 'x', endless: { seed: '1', stage: 1 }, longest: '<img>', daily: { date: '2026-12-30' }, going: { at: '2-1', moves: [-1] }, best: { '2-1': 3 } });
   assert.deepEqual(['lang', 'last', 'sound', 'endless', 'longest', 'daily', 'going'].map(s.get), [null, '1-1', true, null, 0, null, null]);
   assert.equal(s.get('best')['2-1'], 3);
+  // 주소로 열 수 없는 길은 버린다. 남겨 두면 끝없는 길을 눌러도 목록으로 돌아온다
+  for (const endless of [{ seed: 12345678901, stage: 1 }, { seed: 5, stage: 10000 }]) assert.equal(load({ endless }).get('endless'), null);
   for (const odd of [[], 3, 'x', null]) assert.equal(load(odd).get('sound'), true);
   const good = { best: { '1-1': 3 }, last: '1-2', lang: 'en', sound: false, endless: { seed: 0, stage: 4 }, longest: 3, daily: { date: '2026-12-30', done: [1, 2] }, going: { at: '2-1', moves: [0, 3] } };
   const kept = load(good);

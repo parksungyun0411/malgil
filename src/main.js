@@ -4,7 +4,7 @@ import { WORD_INFO } from './words.js';
 import { loadLevel, FLOOR, WALL } from './engine.js';
 import { decompose, isSyllable, vowelVector } from './hangul.js';
 import { createSession } from './session.js';
-import { createStore, resumeAt, nextDaily, roadAfter } from './store.js';
+import { KEY, createStore, resumeAt, nextDaily, roadAfter } from './store.js';
 import { createAudio } from './audio.js';
 import { forgeEndless, seedFrom } from './forge.js';
 import { glyphSvg, glyphParts, partCenter } from './glyph.js';
@@ -112,6 +112,7 @@ function toolbar(left) {
 // ── 목록 화면 ────────────────────────────────────────────
 function showHome() {
   play = null;
+  const held = document.activeElement?.getAttribute('href'); // 목록을 새로 그려도 자판 초점은 같은 칸에 둔다
   const best = store.get('best');
   const cleared = LEVELS.filter((lv) => best[lv.id] !== undefined).length;
   const endless = store.get('endless');
@@ -144,6 +145,7 @@ function showHome() {
       ${sheets}
       <footer>${t.footer}</footer>
     </main>`;
+  if (held) app.querySelector(`a[href="${held}"]`)?.focus({ preventScroll: true });
   document.title = t.title;
 }
 
@@ -162,10 +164,11 @@ function startPlay(spec) {
   if (play.session.count) say(t.resumed);
 }
 
-/** 두던 판 하나를 저장해 새로 고치거나 목록에 다녀와도 이어지게 한다 */
+/** 두던 판 하나를 저장해 새로 고치거나 목록에 다녀와도 이어지게 한다. 다른 탭에서 두던 판은 지우지 않는다. */
 function keep() {
   const { at, session } = play;
-  store.set('going', session.count && !session.won ? { at, moves: session.moves } : null);
+  if (session.count && !session.won) store.set('going', { at, moves: session.moves });
+  else if (store.get('going')?.at === at) store.set('going', null);
 }
 
 function drawPlay() {
@@ -493,24 +496,34 @@ function nearest(i, step) {
   return best?.[1] ?? null;
 }
 
+function showSound() {
+  const btn = app.querySelector('[data-do=sound]');
+  btn.setAttribute('aria-pressed', store.get('sound'));
+  btn.textContent = store.get('sound') ? t.soundOn : t.soundOff;
+}
+
+function speak(to) {
+  settle();
+  t = TEXT[to];
+  document.documentElement.lang = to;
+  if (!play) return showHome();
+  const finished = play.finished;
+  drawPlay();
+  if (finished) win(true);
+}
+
 const ACTIONS = {
   rules: openBook,
   close: () => book.close(),
-  sound(btn) {
+  sound() {
     store.set('sound', !store.get('sound'));
-    btn.setAttribute('aria-pressed', store.get('sound'));
-    btn.textContent = store.get('sound') ? t.soundOn : t.soundOff;
+    showSound();
   },
   lang() {
-    settle();
     const to = lang() === 'ko' ? 'en' : 'ko';
     store.set('lang', to);
-    t = TEXT[to];
-    document.documentElement.lang = to;
-    if (!play) return showHome();
-    const finished = play.finished;
-    drawPlay();
-    if (finished) win(true);
+    speak(to);
+    app.querySelector('[data-do=lang]').focus({ preventScroll: true }); // 누른 단추를 새로 그렸으니 초점을 돌려준다
   },
   renew: (a) => store.set('endless', { seed: Number(a.hash.split('/')[1]), stage: 1 }), // 여는 일은 링크가 한다
   undo: () => rewind('undo'),
@@ -555,6 +568,16 @@ document.addEventListener('keydown', (e) => {
   // 한글 입력 상태에서도 듣도록 글자가 아니라 자판 위치로 구분한다
   const act = { KeyZ: 'undo', KeyR: 'reset', KeyH: 'hint' }[e.code];
   if (act) { e.preventDefault(); ACTIONS[act](); }
+});
+
+// 다른 탭에서 푼 기록과 바꾼 설정을 이 탭에도 들인다
+addEventListener('storage', (e) => {
+  if (e.key !== KEY) return;
+  store.refresh();
+  const to = store.get('lang') ?? lang();
+  if (to !== lang()) speak(to);
+  else if (!play) showHome();
+  showSound();
 });
 
 addEventListener('hashchange', () => { settle(); book.close(); openRoute(); scrollTo(0, 0); });
