@@ -48,3 +48,14 @@ export function resumeAt(ids, last, best) {
   const from = Math.max(0, ids.indexOf(last));
   return [...ids.slice(from), ...ids.slice(0, from)].find((id) => best[id] === undefined) ?? ids.at(-1);
 }
+
+/** 오늘의 말판에서 다음에 풀 번호. n번 뒤에서 먼저 찾고, 없으면 앞에 남은 판을 준다. 다 풀었으면 undefined. */
+export function nextDaily(done, n = 0) {
+  const left = [1, 2, 3].filter((k) => k !== n && !done.includes(k));
+  return left.find((k) => k > n) ?? left[0];
+}
+
+/** 끝없는 길의 한 판을 연 뒤에 남길 내 길. 처음 연 길이거나 내 길의 다음 판일 때만 바뀌고, 남이 보낸 주소로는 바뀌지 않는다. */
+export function roadAfter(mine, seed, stage) {
+  return !mine || (seed === mine.seed && stage === mine.stage + 1) ? { seed, stage } : mine;
+}

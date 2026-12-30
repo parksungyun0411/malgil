@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createSession } from '../src/session.js';
-import { createStore, resumeAt } from '../src/store.js';
+import { createStore, resumeAt, nextDaily, roadAfter } from '../src/store.js';
+import { createAudio } from '../src/audio.js';
 import { shareText } from '../src/share.js';
 import { loadLevel } from '../src/engine.js';
 import { LEVELS } from '../src/levels.js';
@@ -93,6 +94,44 @@ test('이어서 할 판은 아직 못 푼 판이다', () => {
   assert.equal(resumeAt(ids, '1-3', { '1-2': 3, '1-3': 3 }), '1-1');
   assert.equal(resumeAt(ids, '없는 판', { '1-1': 3 }), '1-2');
   assert.equal(resumeAt(ids, '1-1', { '1-1': 1, '1-2': 1, '1-3': 1 }), '1-3');
+});
+
+test('오늘의 말판은 푼 개수가 아니라 아직 못 푼 번호로 이어진다', () => {
+  assert.deepEqual([[], [1], [2], [2, 3], [1, 3], [1, 2, 3]].map((done) => nextDaily(done)), [1, 2, 1, 1, 2, undefined]);
+  // n번을 풀고 나서 갈 곳. 뒤쪽부터 찾고, 없으면 앞에 남은 판으로 간다
+  assert.deepEqual([nextDaily([], 1), nextDaily([2], 1), nextDaily([2], 3), nextDaily([1, 2], 3)], [2, 3, 1, undefined]);
+});
+
+test('남이 보낸 끝없는 길을 열어도 내 길의 기록은 그대로다', () => {
+  const mine = { seed: 77, stage: 7 };
+  assert.deepEqual(roadAfter(null, 5, 3), { seed: 5, stage: 3 }, '내 길이 없으면 연 길이 내 길이 된다');
+  assert.deepEqual(roadAfter(mine, 77, 8), { seed: 77, stage: 8 }, '내 길의 다음 판');
+  assert.equal(roadAfter(mine, 5, 1), mine, '다른 길');
+  assert.equal(roadAfter(mine, 77, 3), mine, '내 길의 지난 판');
+  assert.equal(roadAfter(mine, 77, 20), mine, '내 길을 받아 더 멀리 간 사람의 판');
+});
+
+test('소리를 여는 일이 거부돼도 처리하지 않은 오류가 남지 않는다', async () => {
+  const value = { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} };
+  const node = { frequency: value, gain: value, Q: {}, connect: (next) => next, start() {}, stop() {} };
+  let asked = 0;
+  globalThis.AudioContext = class {
+    state = 'suspended';
+    currentTime = 0;
+    resume() { asked += 1; return Promise.reject(new Error('페이지를 떠남')); }
+    createOscillator() { return node; }
+    createGain() { return node; }
+    createBiquadFilter() { return node; }
+  };
+  const lost = [];
+  const note = (error) => lost.push(error.message);
+  process.on('unhandledRejection', note);
+  createAudio(() => true).say('아');
+  await new Promise((done) => { setTimeout(done, 5); });
+  process.off('unhandledRejection', note);
+  delete globalThis.AudioContext;
+  assert.ok(asked > 0);
+  assert.deepEqual(lost, []);
 });
 
 test('공유 글에는 낱말, 수, 모음, 주소가 들어간다', () => {

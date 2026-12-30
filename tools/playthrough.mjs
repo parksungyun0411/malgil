@@ -149,6 +149,31 @@ if (main) {
   await playOut(page, forgeEndless(seedFrom('malgil 2026-12-25'), 5), '지난 날짜의 말판');
   check((await page.evaluate(() => JSON.parse(localStorage.getItem('malgil')).daily.date)) === date, '지난 날짜의 판이 오늘 기록을 바꿈');
   console.log('오늘의 말판 3판, 끝없는 길 6판 완주, 새 길, 지난 날짜 확인');
+
+  // 남이 보낸 끝없는 길 주소를 열고 풀어도 내 길과 가장 멀리 간 기록이 그대로인지
+  const mine = () => page.evaluate(() => { const { endless, longest } = JSON.parse(localStorage.getItem('malgil')); return JSON.stringify([endless, longest]); });
+  const before = await mine();
+  await page.goto(`${url}#road/5/9`);
+  await page.waitForFunction(() => document.querySelector('.say')?.textContent.includes('주소로 연 판'));
+  await playOut(page, forgeEndless(5, 8), '남이 보낸 길');
+  await page.click('[data-do=next]');
+  await page.waitForFunction(() => location.hash === '#road/5/10');
+  check(await mine() === before && before.endsWith(',6]'), `남이 보낸 길이 내 기록을 바꿈: ${before} -> ${await mine()}`);
+
+  // 받은 주소로 2번부터 풀어도 못 푼 판으로만 이어지는지
+  const friend = await open('2번부터', { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  await friend.goto(`${url}#daily/${date}/2`);
+  for (const [k, n] of [2, 3, 1].entries()) {
+    await friend.waitForFunction((h) => location.hash === h, `#daily/${date}/${n}`);
+    await playOut(friend, forgeEndless(seedFrom(`malgil ${date}`), [1, 5, 9][n - 1]), `2번부터 ${n}`);
+    if (k === 0) {
+      await friend.click('.back');
+      check(await friend.getAttribute('.modes a', 'href') === '#daily/1', '오늘의 말판 링크가 푼 판을 가리킴');
+      await friend.goto(`${url}#daily/${date}/3`);
+    } else if (k === 1) await friend.click('[data-do=next]');
+  }
+  check(await friend.locator('[data-do=next]').count() === 0, '셋을 다 풀었는데 다음 판이 나옴');
+  console.log('남이 보낸 길, 2번부터 푼 오늘의 말판 확인');
 }
 
 // 4. 키보드만으로: 고르기, 누르기, 되돌리기, 도움, 언어, 규칙, 공유

@@ -18,7 +18,7 @@ export function createAudio(isOn) {
     const Ctx = globalThis.AudioContext ?? globalThis.webkitAudioContext;
     if (!Ctx) return null;
     ctx ??= new Ctx();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {}); // 새로 고치거나 떠나면 거부된다
     return ctx;
   };
 

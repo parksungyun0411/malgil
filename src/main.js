@@ -4,7 +4,7 @@ import { WORD_INFO } from './words.js';
 import { loadLevel, FLOOR, WALL } from './engine.js';
 import { decompose, isSyllable, vowelVector } from './hangul.js';
 import { createSession } from './session.js';
-import { createStore, resumeAt } from './store.js';
+import { createStore, resumeAt, nextDaily, roadAfter } from './store.js';
 import { createAudio } from './audio.js';
 import { forgeEndless, seedFrom } from './forge.js';
 import { glyphSvg, glyphParts, partCenter } from './glyph.js';
@@ -70,26 +70,29 @@ function openLevel(index) {
 
 function openDaily(date, n) {
   const made = forgeEndless(seedFrom(`malgil ${date}`), DAILY_STAGES[n - 1]);
+  const to = nextDaily(date === today() ? dailyDone() : [1, 2, 3].slice(0, n), n);
   startPlay({
     ...made,
     title: date,
     name: () => t.dailyTitle(n, date === today()),
     note: () => '',
-    next: n < 3 ? () => go(`daily/${date}/${n + 1}`) : null,
+    next: to ? () => go(`daily/${date}/${to}`) : null,
     onWin() { if (date === today()) store.set('daily', { date, done: [...new Set([...dailyDone(), n])] }); },
     after: () => (date === today() && dailyDone().length === 3 ? t.dailyDone : ''),
   });
 }
 
 function openEndless(seed, stage) {
-  store.set('endless', { seed, stage });
+  const road = roadAfter(store.get('endless'), seed, stage);
+  const mine = seed === road.seed && stage <= road.stage;
+  store.set('endless', road);
   startPlay({
     ...forgeEndless(seed, stage - 1),
     title: `${stage}`,
     name: () => t.endless,
-    note: () => '',
+    note: () => (mine ? '' : t.otherRoad),
     next: () => go(`road/${seed}/${stage + 1}`),
-    onWin: () => store.set('longest', Math.max(store.get('longest'), stage)),
+    onWin() { if (mine) store.set('longest', Math.max(store.get('longest'), stage)); },
     after: () => '',
   });
 }
@@ -133,9 +136,9 @@ function showHome() {
         <p class="cta"><a class="primary" href="#${here}">${cleared || here !== '1-1' ? t.resume(here) : t.start}</a></p></div>
       </section>
       <nav class="modes">
-        <a href="#daily/${Math.min(3, dailyDone().length + 1)}"><b>${t.daily}</b><span>${t.dailyNote(dailyDone().length)}</span></a>
+        <a href="#daily/${nextDaily(dailyDone()) ?? 3}"><b>${t.daily}</b><span>${t.dailyNote(dailyDone().length)}</span></a>
         <a href="#road/${endless?.seed ?? freshSeed()}/${endless?.stage ?? 1}"><b>${t.endless}</b><span>${t.endlessNote(endless?.stage, store.get('longest'))}</span></a>
-        ${endless ? `<a class="renew" href="#road/${freshSeed()}/1">${t.newRoad}</a>` : ''}
+        ${endless ? `<a class="renew" data-do="renew" href="#road/${freshSeed()}/1">${t.newRoad}</a>` : ''}
       </nav>
       <p class="progress">${t.progress(cleared, LEVELS.length)}</p>
       ${sheets}
@@ -509,6 +512,7 @@ const ACTIONS = {
     drawPlay();
     if (finished) win(true);
   },
+  renew: (a) => store.set('endless', { seed: Number(a.hash.split('/')[1]), stage: 1 }), // 여는 일은 링크가 한다
   undo: () => rewind('undo'),
   reset: () => rewind('reset'),
   hint,
