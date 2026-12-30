@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSession } from '../src/session.js';
-import { createStore } from '../src/store.js';
+import { createStore, resumeAt } from '../src/store.js';
 import { shareText } from '../src/share.js';
 import { loadLevel } from '../src/engine.js';
 import { LEVELS } from '../src/levels.js';
@@ -53,6 +53,28 @@ test('저장소가 없거나 값이 깨져도 처음 상태로 시작한다', ()
   broken.set('sound', false);
   assert.equal(broken.get('sound'), false);
   assert.equal(createStore(null).get('last'), '1-1');
+});
+
+test('모양이 어긋난 저장값은 그 항목만 처음 값으로 돌린다', () => {
+  const load = (saved) => createStore({ getItem: () => JSON.stringify(saved) });
+  assert.deepEqual(load({ best: null }).get('best'), {});
+  assert.deepEqual(load({ best: { '1-1': 3, '1-2': '<b>', '1-3': -1 } }).get('best'), { '1-1': 3 });
+  const s = load({ lang: 'fr', last: 5, sound: 'x', endless: { seed: '1', stage: 1 }, longest: '<img>', daily: { date: '2026-12-30' }, best: { '2-1': 3 } });
+  assert.deepEqual(['lang', 'last', 'sound', 'endless', 'longest', 'daily'].map(s.get), [null, '1-1', true, null, 0, null]);
+  assert.equal(s.get('best')['2-1'], 3);
+  for (const odd of [[], 3, 'x', null]) assert.equal(load(odd).get('sound'), true);
+  const good = { best: { '1-1': 3 }, last: '1-2', lang: 'en', sound: false, endless: { seed: 0, stage: 4 }, longest: 3, daily: { date: '2026-12-30', done: [1, 2] } };
+  const kept = load(good);
+  for (const k of Object.keys(good)) assert.deepEqual(kept.get(k), good[k]);
+});
+
+test('이어서 할 판은 아직 못 푼 판이다', () => {
+  const ids = ['1-1', '1-2', '1-3'];
+  assert.equal(resumeAt(ids, '1-1', {}), '1-1');
+  assert.equal(resumeAt(ids, '1-2', { '1-2': 3 }), '1-3');
+  assert.equal(resumeAt(ids, '1-3', { '1-2': 3, '1-3': 3 }), '1-1');
+  assert.equal(resumeAt(ids, '없는 판', { '1-1': 3 }), '1-2');
+  assert.equal(resumeAt(ids, '1-1', { '1-1': 1, '1-2': 1, '1-3': 1 }), '1-3');
 });
 
 test('공유 글에는 낱말, 수, 모음, 주소가 들어간다', () => {

@@ -2,11 +2,31 @@
 const KEY = 'malgil';
 const EMPTY = { best: {}, last: '1-1', lang: null, sound: true, endless: null, longest: 0, daily: null };
 
+const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isCount = (v) => Number.isSafeInteger(v) && v > 0;
+// 저장소는 같은 출처의 다른 페이지도 쓸 수 있으므로 읽을 때 모양을 확인한다. 어긋난 항목만 처음 값으로 둔다.
+const VALID = {
+  best: isRecord,
+  last: (v) => typeof v === 'string',
+  lang: (v) => v === 'ko' || v === 'en',
+  sound: (v) => typeof v === 'boolean',
+  endless: (v) => isRecord(v) && Number.isSafeInteger(v.seed) && v.seed >= 0 && isCount(v.stage),
+  longest: isCount,
+  daily: (v) => isRecord(v) && typeof v.date === 'string' && Array.isArray(v.done) && v.done.every(isCount),
+};
+
+function clean(saved) {
+  const data = { ...EMPTY };
+  if (!isRecord(saved)) return data;
+  for (const k of Object.keys(EMPTY)) if (VALID[k](saved[k])) data[k] = saved[k];
+  data.best = Object.fromEntries(Object.entries(data.best).filter(([, n]) => isCount(n)));
+  return data;
+}
+
 export function createStore(storage) {
-  let data = { ...EMPTY };
+  let data = clean(null);
   try {
-    const saved = JSON.parse(storage.getItem(KEY));
-    if (saved && typeof saved === 'object') data = { ...EMPTY, ...saved };
+    data = clean(JSON.parse(storage.getItem(KEY)));
   } catch { /* 저장된 값이 없거나 깨졌으면 처음 상태로 시작한다 */ }
   return {
     get: (k) => data[k],
@@ -20,4 +40,10 @@ export function createStore(storage) {
       if (old === undefined || count < old) this.set('best', { ...data.best, [id]: count });
     },
   };
+}
+
+/** 이어서 할 판. 마지막으로 연 판부터 뒤로, 없으면 처음부터 아직 못 푼 판을 찾는다. 다 풀었으면 마지막 판. */
+export function resumeAt(ids, last, best) {
+  const from = Math.max(0, ids.indexOf(last));
+  return [...ids.slice(from), ...ids.slice(0, from)].find((id) => best[id] === undefined) ?? ids.at(-1);
 }

@@ -4,7 +4,7 @@ import { WORD_INFO } from './words.js';
 import { loadLevel, FLOOR, WALL } from './engine.js';
 import { decompose, isSyllable, vowelVector } from './hangul.js';
 import { createSession } from './session.js';
-import { createStore } from './store.js';
+import { createStore, resumeAt } from './store.js';
 import { createAudio } from './audio.js';
 import { forgeEndless, seedFrom } from './forge.js';
 import { glyphSvg, glyphParts, partCenter } from './glyph.js';
@@ -34,11 +34,16 @@ const dailyDone = () => (store.get('daily')?.date === today() ? store.get('daily
 
 // ── 길 찾기 ──────────────────────────────────────────────
 function openRoute() {
-  const hash = decodeURIComponent(location.hash.slice(1));
+  const hash = location.hash.slice(1);
   const level = LEVELS.findIndex((lv) => lv.id === hash);
   if (level >= 0) return openLevel(level);
-  const day = /^daily\/([1-3])$/.exec(hash);
-  if (day) return openDaily(Number(day[1]));
+  // 날짜 없는 주소는 오늘 날짜를 붙여 둔다. 주소를 나중에 열거나 남에게 보내도 같은 판이 나온다.
+  if (/^daily\/[1-3]$/.test(hash)) {
+    history.replaceState(null, '', `#daily/${today()}/${hash.at(-1)}`);
+    return openRoute();
+  }
+  const day = /^daily\/(\d{4}-\d{2}-\d{2})\/([1-3])$/.exec(hash);
+  if (day) return openDaily(day[1], Number(day[2]));
   const road = /^road\/(\d{1,10})\/(\d{1,4})$/.exec(hash);
   if (road && Number(road[2]) > 0) return openEndless(Number(road[1]), Number(road[2]));
   return showHome();
@@ -63,17 +68,16 @@ function openLevel(index) {
   });
 }
 
-function openDaily(n) {
-  const date = today();
+function openDaily(date, n) {
   const made = forgeEndless(seedFrom(`malgil ${date}`), DAILY_STAGES[n - 1]);
   startPlay({
     ...made,
     title: date,
-    name: () => t.dailyTitle(n),
+    name: () => t.dailyTitle(n, date === today()),
     note: () => '',
-    next: n < 3 ? () => go(`daily/${n + 1}`) : null,
-    onWin: () => store.set('daily', { date, done: [...new Set([...dailyDone(), n])] }),
-    after: () => (dailyDone().length === 3 ? t.dailyDone : ''),
+    next: n < 3 ? () => go(`daily/${date}/${n + 1}`) : null,
+    onWin() { if (date === today()) store.set('daily', { date, done: [...new Set([...dailyDone(), n])] }); },
+    after: () => (date === today() && dailyDone().length === 3 ? t.dailyDone : ''),
   });
 }
 
@@ -108,7 +112,7 @@ function showHome() {
   const best = store.get('best');
   const cleared = LEVELS.filter((lv) => best[lv.id] !== undefined).length;
   const endless = store.get('endless');
-  const last = store.get('last');
+  const here = resumeAt(LEVELS.map((lv) => lv.id), store.get('last'), best);
   const sheets = CHAPTERS.map((ch, c) => {
     const [name, blurb] = t.chapters[ch.id];
     const cells = LEVELS.filter((lv) => lv.chapter === c).map((lv) => {
@@ -117,7 +121,7 @@ function showHome() {
       const inside = n === undefined
         ? `<span class="num">${lv.id.split('-')[1]}</span>`
         : `${wordArt(lv.word)}<span class="tick">${n <= lv.par ? '◎' : '○'}</span>`;
-      return `<li><a class="slot${n === undefined ? '' : ' done'}${lv.id === last ? ' here' : ''}" href="#${lv.id}" aria-label="${label}">${inside}</a></li>`;
+      return `<li><a class="slot${n === undefined ? '' : ' done'}${lv.id === here ? ' here' : ''}" href="#${lv.id}" aria-label="${label}">${inside}</a></li>`;
     }).join('');
     return `<section class="sheet"><h2><span class="no">${c + 1}</span>${name}</h2><p>${blurb}</p><ol class="slots">${cells}</ol></section>`;
   }).join('');
@@ -126,11 +130,12 @@ function showHome() {
       <section class="hero">
         <h1><span class="sr">${t.title}</span>${wordArt('말길', 'logo')}</h1>
         <div><p class="tagline">${t.tagline}</p><p class="intro">${t.intro}</p>
-        <p class="cta"><a class="primary" href="#${last}">${cleared || last !== '1-1' ? t.resume(last) : t.start}</a></p></div>
+        <p class="cta"><a class="primary" href="#${here}">${cleared || here !== '1-1' ? t.resume(here) : t.start}</a></p></div>
       </section>
       <nav class="modes">
         <a href="#daily/${Math.min(3, dailyDone().length + 1)}"><b>${t.daily}</b><span>${t.dailyNote(dailyDone().length)}</span></a>
-        <a href="#road/${endless?.seed ?? freshSeed()}/${endless?.stage ?? 1}"><b>${t.endless}</b><span>${t.endlessNote(store.get('longest'))}</span></a>
+        <a href="#road/${endless?.seed ?? freshSeed()}/${endless?.stage ?? 1}"><b>${t.endless}</b><span>${t.endlessNote(endless?.stage, store.get('longest'))}</span></a>
+        ${endless ? `<a class="renew" href="#road/${freshSeed()}/1">${t.newRoad}</a>` : ''}
       </nav>
       <p class="progress">${t.progress(cleared, LEVELS.length)}</p>
       ${sheets}
