@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createSession } from '../src/session.js';
 import { createStore, resumeAt } from '../src/store.js';
 import { shareText } from '../src/share.js';
@@ -107,4 +108,12 @@ test('한국어와 영어 문구의 열쇠가 서로 같다', () => {
   const keys = (o, at = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? keys(v, `${at}${k}.`) : [`${at}${k}`]));
   assert.deepEqual(keys(TEXT.ko).sort(), keys(TEXT.en).sort());
   for (const id of Object.keys(TEXT.ko.notes)) assert.ok(LEVELS.some((l) => l.id === id), id);
+});
+
+test('공유 카드 그림이 저장소에 있고, 적어 둔 크기와 같다', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const meta = (name) => new RegExp(`property="og:${name}" content="([^"]+)"`).exec(html)[1];
+  assert.ok(meta('image').startsWith(meta('url')));
+  const png = readFileSync(new URL(`../${meta('image').slice(meta('url').length)}`, import.meta.url));
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [Number(meta('image:width')), Number(meta('image:height'))]);
 });
