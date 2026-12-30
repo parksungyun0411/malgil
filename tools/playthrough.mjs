@@ -1,6 +1,6 @@
 // 실제 브라우저에서 처음부터 끝까지 두는 확인용 스크립트.
 // 실행: PLAYWRIGHT=<playwright 가 설치된 폴더> node tools/playthrough.mjs [--shots]
-// BROWSER=webkit 또는 firefox 를 주면 그 브라우저에서 62판 완주만 확인한다.
+// BROWSER=webkit 또는 firefox 를 주면 그 브라우저에서 길 이야기 완주만 확인한다.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,13 +36,48 @@ async function sameBoard(page, cells, what) {
   check(key(shown) === key(want), `${what}: 화면 ${key(shown)} / 규칙 ${key(want)}`);
 }
 
+/**
+ * 목표 꼬리표가 어떤 글자의 획도 가리지 않는지 본다.
+ * 획의 getBoundingClientRect 는 굵기를 넣는 방식이 브라우저마다 달라서, 100×100 좌표와 굵기로 자리를 직접 셈한다.
+ */
+async function tagsClear(page, what) {
+  const hit = await page.evaluate(() => {
+    const tags = [...document.querySelectorAll('.goal.covered .tag')].map((e) => e.getBoundingClientRect());
+    for (const el of document.querySelectorAll('.layer > *')) {
+      const svg = el.querySelector('svg');
+      const box = svg.getBoundingClientRect();
+      const pad = getComputedStyle(svg);
+      const [top, right, bottom, left] = ['Top', 'Right', 'Bottom', 'Left'].map((k) => parseFloat(pad[`padding${k}`]));
+      const [w, h] = [box.width - left - right, box.height - top - bottom];
+      const k = Math.min(w, h) / 100;
+      const x0 = box.left + left + (w - 100 * k) / 2;
+      const y0 = box.top + top + (h - 100 * k) / 2;
+      for (const line of svg.querySelectorAll('path, circle, ellipse')) {
+        const b = line.getBBox();
+        const half = Number(line.getAttribute('stroke-width') ?? 0) / 2;
+        const [x1, y1] = [x0 + k * (b.x - half), y0 + k * (b.y - half)];
+        const [x2, y2] = [x0 + k * (b.x + b.width + half), y0 + k * (b.y + b.height + half)];
+        if (tags.some((t) => x1 < t.right && x2 > t.left && y1 < t.bottom && y2 > t.top)) return el.dataset.s;
+      }
+    }
+    return null;
+  });
+  check(hit === null, `${what}: 꼬리표가 ${hit} 의 획을 가림`);
+}
+
+/** 말판과 조작 단추가 스크롤 없이 보이는지 */
+const fits = (page) => page.evaluate(() => ['.board', '.controls'].every((s) => document.querySelector(s).getBoundingClientRect().bottom <= innerHeight));
+
 async function playOut(page, level, what, { tap = false, wait = 0 } = {}) {
   let cells = level.cells;
   for (const i of solve(level).moves) {
     await page[tap ? 'tap' : 'click'](`.piece[data-at="${i}"]`);
     if (wait) await page.waitForTimeout(wait);
     cells = act({ ...level, cells }, i).cells;
-    if (wait || page.calm) await sameBoard(page, cells, what);
+    if (wait || page.calm) {
+      await sameBoard(page, cells, what);
+      await tagsClear(page, what);
+    }
   }
   await page.waitForSelector('.result:not([hidden])', { timeout: 3000 }).catch(() => problems.push(`${what}: 완성되지 않음`));
 }
@@ -59,6 +94,8 @@ async function playOut(page, level, what, { tap = false, wait = 0 } = {}) {
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${lv.id}: 가로로 넘침`);
     const cell = await page.$eval('.board > i', (e) => e.getBoundingClientRect().width);
     check(cell >= 44, `${lv.id}: 칸이 ${cell}px 로 너무 작음`);
+    if (main) check(await fits(page), `${lv.id}: 320x568 에서 말판이나 단추가 화면 밖`);
+    await tagsClear(page, lv.id);
     await playOut(page, loadLevel(lv), lv.id, { tap: main });
     check((await page.textContent('.result')).includes('가장 짧은 길'), `${lv.id}: 최단 수로 기록되지 않음`);
     if (lv !== LEVELS.at(-1)) await page[hit]('[data-do=next]');
@@ -70,7 +107,22 @@ async function playOut(page, level, what, { tap = false, wait = 0 } = {}) {
   console.log(`${kind} ${browser.version()} 320px: ${LEVELS.length}판 완주`);
 }
 
-// 2. 움직임 켠 채로: 오늘의 말판 셋, 끝없는 길 여섯 판. 기다리지 않고 빠르게 눌러도 어긋나지 않는지
+// 2. 눕힌 휴대전화에서도 모든 판이 스크롤 없이 보이는지
+if (main) {
+  for (const [width, height] of [[740, 360], [667, 375], [568, 320]]) {
+    const page = await open(`${width}x${height}`, { viewport: { width, height } });
+    await page.goto(url);
+    for (const lv of LEVELS) {
+      await page.evaluate((id) => { location.hash = id; }, lv.id);
+      await page.waitForFunction((id) => document.querySelector('.where span')?.textContent === id, lv.id);
+      check(await fits(page), `${lv.id}: ${width}x${height} 에서 말판이나 단추가 화면 밖`);
+      await tagsClear(page, `${lv.id} ${width}x${height}`);
+    }
+  }
+  console.log('눕힌 화면 세 크기 확인');
+}
+
+// 3. 움직임 켠 채로: 오늘의 말판 셋, 끝없는 길 여섯 판. 기다리지 않고 빠르게 눌러도 어긋나지 않는지
 if (main) {
   const page = await open('데스크톱', { viewport: { width: 1280, height: 800 } });
   await page.goto(url);
@@ -78,7 +130,7 @@ if (main) {
   const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   await page.click('.modes a:first-child');
   for (const [k, stage] of [1, 5, 9].entries()) {
-    await page.waitForFunction((n) => location.hash === `#daily/${n}`, k + 1);
+    await page.waitForFunction((n) => location.hash === n, `#daily/${date}/${k + 1}`);
     await playOut(page, forgeEndless(seedFrom(`malgil ${date}`), stage), `오늘 ${k + 1}`, { wait: 300 });
     if (k < 2) await page.click('[data-do=next]');
   }
@@ -89,13 +141,20 @@ if (main) {
     await playOut(page, forgeEndless(77, n - 1), `끝없는 길 ${n}`);
     await page.click('[data-do=next]');
   }
-  console.log('오늘의 말판 3판, 끝없는 길 6판 완주');
+  await page.click('.back');
+  await page.click('.renew');
+  await page.waitForFunction(() => /^#road\/\d+\/1$/.test(location.hash) && !location.hash.startsWith('#road/77/') && document.querySelector('.where span')?.textContent === '1');
+  await page.goto(`${url}#daily/2026-12-25/2`);
+  await page.waitForFunction(() => document.querySelector('.where')?.textContent.includes('그날의 말판 2/3'));
+  await playOut(page, forgeEndless(seedFrom('malgil 2026-12-25'), 5), '지난 날짜의 말판');
+  check((await page.evaluate(() => JSON.parse(localStorage.getItem('malgil')).daily.date)) === date, '지난 날짜의 판이 오늘 기록을 바꿈');
+  console.log('오늘의 말판 3판, 끝없는 길 6판 완주, 새 길, 지난 날짜 확인');
 }
 
-// 3. 키보드만으로: 고르기, 누르기, 되돌리기, 도움, 언어, 규칙, 공유
+// 4. 키보드만으로: 고르기, 누르기, 되돌리기, 도움, 언어, 규칙, 공유
 if (main) {
   const page = await open('키보드', { viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
-  await page.goto(`${url}#2-3`);
+  await page.goto(`${url}#2-5`);
   const at = () => page.evaluate(() => document.activeElement.dataset.at);
   await page.keyboard.press('ArrowDown');
   for (let k = 0; k < 4 && await at() !== '12'; k++) await page.keyboard.press('ArrowDown');
@@ -112,14 +171,14 @@ if (main) {
   check(await page.locator('.result:not([hidden])').count() === 1, '키보드로 완성하지 못함');
   await page.click('[data-do=share]');
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  check(text.includes('사과') && text.includes('4수 (최소 4수)') && text.includes('#2-3'), `공유 글이 이상함: ${text}`);
+  check(text.includes('사과') && text.includes('4수 (최소 4수)') && text.includes('#2-5'), `공유 글이 이상함: ${text}`);
   await page.click('[data-do=lang]');
   check((await page.textContent('.result')).includes('shortest road'), '영어로 바뀌지 않음');
   await page.click('[data-do=rules]');
   check(await page.locator('#book[open] .vowels li').count() === 12, '규칙이 열리지 않음');
   await page.keyboard.press('Escape');
-  // 막다른 상태를 도움이 알려 주는지: 2-3 에서 아를 먼저 움직이면 사과를 만들 수 없다
-  await page.goto(`${url}#2-3`);
+  // 막다른 상태를 도움이 알려 주는지: 2-5 에서 아를 먼저 움직이면 사과를 만들 수 없다
+  await page.goto(`${url}#2-5`);
   await page.reload();
   await page.click('.piece[data-at="6"]');
   await page.waitForTimeout(250);
@@ -129,22 +188,40 @@ if (main) {
   await page.goto(`${url}#2-1`);
   await page.click('.piece[data-at="2"]');
   check((await page.textContent('.say')).includes('no short stroke'), '못 움직이는 이유를 말하지 않음');
-  console.log('키보드, 도움, 공유, 언어, 규칙 확인');
+  // 마지막으로 연 판을 이미 풀었으면 다음 판부터 이어지는지
+  await page.goto(`${url}#2-5`);
+  await page.click('.back');
+  check(await page.getAttribute('.cta a', 'href') === '#2-6', '이어서 하기가 푼 판을 가리킴');
+  console.log('키보드, 도움, 공유, 언어, 규칙, 이어서 하기 확인');
+}
+
+// 5. 깨진 주소와 깨진 저장값으로도 목록이 열리는지
+if (main) {
+  const spoiled = ['{"best":null}', '{"lang":"fr"}', '{"longest":"<img src=x>","endless":7,"daily":"x","last":3}', '[]'];
+  for (const [hash, saved] of [['#%E0%A4%A', 'null'], ...spoiled.map((s) => ['', s])]) {
+    const page = await open(`${hash}${saved}`);
+    await page.addInitScript((s) => localStorage.setItem('malgil', s), saved);
+    await page.goto(url + hash);
+    check(await page.locator('.home .slot').count() === LEVELS.length, `${hash}${saved}: 목록이 열리지 않음`);
+    check(await page.locator('#app img').count() === 0, `${saved}: 저장값이 마크업으로 들어감`);
+  }
+  console.log('깨진 주소와 저장값 확인');
 }
 
 if (process.argv.includes('--shots')) {
-  const shot = async (name, size, hash, taps = [], locale = 'ko-KR') => {
-    const page = await open(name, { viewport: size, locale, deviceScaleFactor: 2 });
+  const shot = async (name, size, hash, taps = [], locale = 'ko-KR', deviceScaleFactor = 2) => {
+    const page = await open(name, { viewport: size, locale, deviceScaleFactor });
     await page.goto(url + hash);
     for (const i of taps) { await page.click(`.piece[data-at="${i}"]`); await page.waitForTimeout(320); }
     await page.mouse.move(0, 0);
     await page.waitForTimeout(500);
     await page.screenshot({ path: join(DOCS, `${name}.png`) });
   };
-  await shot('play-desktop', { width: 1100, height: 720 }, '#3-8');
+  await shot('play-desktop', { width: 1100, height: 720 }, '#3-6');
+  await shot('card', { width: 1200, height: 630 }, '#3-6', [], 'ko-KR', 1);
   await shot('home-mobile', { width: 390, height: 844 }, '');
   await shot('link-mobile', { width: 390, height: 844 }, '#3-2', [0, 1]);
-  await shot('win-mobile', { width: 390, height: 844 }, '#2-3', solve(loadLevel(LEVELS.find((l) => l.id === '2-3'))).moves, 'en-US');
+  await shot('win-mobile', { width: 390, height: 844 }, '#2-5', solve(loadLevel(LEVELS.find((l) => l.id === '2-5'))).moves, 'en-US');
 }
 
 await browser.close();
