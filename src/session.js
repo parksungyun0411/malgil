@@ -11,6 +11,7 @@ export function createSession({ w, h, cells, goals }) {
     w, h, goals,
     get cells() { return now(); },
     get count() { return moves.length; },
+    get moves() { return [...moves]; },
     get won() { return isWon(now(), goals); },
     /** 지금까지 소리 낸 모음을 차례로 적은 문자열 */
     get chant() { return moves.map((i, k) => decompose(states[k][i]).v).join(''); },
@@ -29,6 +30,10 @@ export function createSession({ w, h, cells, goals }) {
     reset() {
       states.length = 1;
       moves.length = 0;
+    },
+    /** 저장해 둔 수를 처음부터 다시 둔다. 둘 수 없는 수가 있거나 이미 완성된 기록이면 처음 상태로 둔다. */
+    resume(kept) {
+      if (!kept.every((i) => this.play(i).ok) || this.won) this.reset();
     },
     /** 다음에 누를 칸 번호. 여기서는 완성할 수 없으면 null */
     hint() {

@@ -38,6 +38,23 @@ test('도움만 따라가면 최단 수로 완성되고, 막다른 상태에서�
   assert.equal(s.hint(), null);
 });
 
+test('저장해 둔 수로 판을 이어 두고, 맞지 않는 기록이면 처음 상태로 둔다', () => {
+  const a = createSession(level());
+  a.play(12);
+  a.play(9);
+  const b = createSession(level());
+  b.resume(a.moves);
+  assert.deepEqual([b.count, b.cells.join(''), b.chant], [2, a.cells.join(''), a.chant]);
+  assert.equal(b.undo(), 9);
+  assert.equal(b.count, 1);
+  while (!a.won) a.play(a.hint());
+  for (const bad of [[12, 0], [999], a.moves]) {
+    const c = createSession(level());
+    c.resume(bad);
+    assert.deepEqual([c.count, c.cells.join('')], [0, level().cells.join('')], bad.join());
+  }
+});
+
 test('기록은 더 적은 수로 풀었을 때만 바뀌고 다시 열어도 남는다', () => {
   const box = new Map();
   const storage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
@@ -60,11 +77,11 @@ test('모양이 어긋난 저장값은 그 항목만 처음 값으로 돌린다'
   const load = (saved) => createStore({ getItem: () => JSON.stringify(saved) });
   assert.deepEqual(load({ best: null }).get('best'), {});
   assert.deepEqual(load({ best: { '1-1': 3, '1-2': '<b>', '1-3': -1 } }).get('best'), { '1-1': 3 });
-  const s = load({ lang: 'fr', last: 5, sound: 'x', endless: { seed: '1', stage: 1 }, longest: '<img>', daily: { date: '2026-12-30' }, best: { '2-1': 3 } });
-  assert.deepEqual(['lang', 'last', 'sound', 'endless', 'longest', 'daily'].map(s.get), [null, '1-1', true, null, 0, null]);
+  const s = load({ lang: 'fr', last: 5, sound: 'x', endless: { seed: '1', stage: 1 }, longest: '<img>', daily: { date: '2026-12-30' }, going: { at: '2-1', moves: [-1] }, best: { '2-1': 3 } });
+  assert.deepEqual(['lang', 'last', 'sound', 'endless', 'longest', 'daily', 'going'].map(s.get), [null, '1-1', true, null, 0, null, null]);
   assert.equal(s.get('best')['2-1'], 3);
   for (const odd of [[], 3, 'x', null]) assert.equal(load(odd).get('sound'), true);
-  const good = { best: { '1-1': 3 }, last: '1-2', lang: 'en', sound: false, endless: { seed: 0, stage: 4 }, longest: 3, daily: { date: '2026-12-30', done: [1, 2] } };
+  const good = { best: { '1-1': 3 }, last: '1-2', lang: 'en', sound: false, endless: { seed: 0, stage: 4 }, longest: 3, daily: { date: '2026-12-30', done: [1, 2] }, going: { at: '2-1', moves: [0, 3] } };
   const kept = load(good);
   for (const k of Object.keys(good)) assert.deepEqual(kept.get(k), good[k]);
 });

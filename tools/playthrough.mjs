@@ -195,7 +195,43 @@ if (main) {
   console.log('키보드, 도움, 공유, 언어, 규칙, 이어서 하기 확인');
 }
 
-// 5. 깨진 주소와 깨진 저장값으로도 목록이 열리는지
+// 5. 판 도중에 새로 고치거나 목록에 다녀와도 이어지는지. 길 이야기, 오늘의 말판, 끝없는 길 모두
+if (main) {
+  const page = await open('이어 두기', { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  const shown = async (cells, n, what) => {
+    await sameBoard(page, cells, what);
+    check((await page.textContent('.count b')) === `${n}수`, `${what}: 수가 ${n}이 아님`);
+  };
+  const boards = [
+    ['#3-6', loadLevel(LEVELS.find((l) => l.id === '3-6'))],
+    ['#daily/2026-12-25/3', forgeEndless(seedFrom('malgil 2026-12-25'), 9)],
+    ['#road/77/4', forgeEndless(77, 3)],
+  ];
+  for (const [hash, level] of boards) {
+    await page.goto(url + hash);
+    await page.reload();
+    const { moves } = solve(level);
+    const states = [level.cells];
+    for (const i of moves) states.push(act({ ...level, cells: states.at(-1) }, i).cells);
+    for (const i of moves.slice(0, 2)) await page.click(`.piece[data-at="${i}"]`);
+    await page.reload();
+    await shown(states[2], 2, `${hash} 새로 고침`);
+    check((await page.textContent('.say')).includes('두던 데서'), `${hash}: 이어진다는 안내 없음`);
+    await page.click('[data-do=undo]');
+    await shown(states[1], 1, `${hash} 이어서 되돌리기`);
+    await page.click('.back');
+    await page.waitForSelector('.home');
+    await page.goto(url + hash);
+    await shown(states[1], 1, `${hash} 목록에 다녀옴`);
+    for (const i of moves.slice(1)) await page.click(`.piece[data-at="${i}"]`);
+    await page.waitForSelector('.result:not([hidden])');
+    await page.reload();
+    await shown(states[0], 0, `${hash} 완성 뒤 새로 고침`);
+  }
+  console.log('판 도중 새로 고침 확인');
+}
+
+// 6. 깨진 주소와 깨진 저장값으로도 목록이 열리는지
 if (main) {
   const spoiled = ['{"best":null}', '{"lang":"fr"}', '{"longest":"<img src=x>","endless":7,"daily":"x","last":3}', '[]'];
   for (const [hash, saved] of [['#%E0%A4%A', 'null'], ...spoiled.map((s) => ['', s])]) {

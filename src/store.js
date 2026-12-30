@@ -1,6 +1,6 @@
 // 진행 저장. 저장소를 쓸 수 없는 환경에서는 이번 방문 동안만 기억한다.
 const KEY = 'malgil';
-const EMPTY = { best: {}, last: '1-1', lang: null, sound: true, endless: null, longest: 0, daily: null };
+const EMPTY = { best: {}, last: '1-1', lang: null, sound: true, endless: null, longest: 0, daily: null, going: null };
 
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isCount = (v) => Number.isSafeInteger(v) && v > 0;
@@ -13,6 +13,7 @@ const VALID = {
   endless: (v) => isRecord(v) && Number.isSafeInteger(v.seed) && v.seed >= 0 && isCount(v.stage),
   longest: isCount,
   daily: (v) => isRecord(v) && typeof v.date === 'string' && Array.isArray(v.done) && v.done.every(isCount),
+  going: (v) => isRecord(v) && typeof v.at === 'string' && Array.isArray(v.moves) && v.moves.every((i) => i === 0 || isCount(i)),
 };
 
 function clean(saved) {

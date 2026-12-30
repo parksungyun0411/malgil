@@ -152,8 +152,17 @@ function wayOf(s) {
 }
 
 function startPlay(spec) {
-  play = { ...spec, session: createSession(spec), pieces: new Map(), pending: null, finished: false };
+  play = { ...spec, at: location.hash.slice(1), session: createSession(spec), pieces: new Map(), pending: null, finished: false };
+  const going = store.get('going');
+  if (going?.at === play.at) play.session.resume(going.moves);
   drawPlay();
+  if (play.session.count) say(t.resumed);
+}
+
+/** 두던 판 하나를 저장해 새로 고치거나 목록에 다녀와도 이어지게 한다 */
+function keep() {
+  const { at, session } = play;
+  store.set('going', session.count && !session.won ? { at, moves: session.moves } : null);
 }
 
 function drawPlay() {
@@ -290,6 +299,7 @@ function press(i) {
     );
     return say(`<span>${t.reasons[r.reason]({ ...r, v: decompose(me).v })}</span>`, 'no');
   }
+  keep();
   audio.say(r.rule === 'merge' ? r.cells[r.to] : me, play.h - 1 - Math.floor(i / w) + (i % w > w / 2 ? 1 : 0));
   announce(before, r, i);
 
@@ -394,6 +404,7 @@ function rewind(how) {
   const active = document.activeElement?.closest?.('.piece')?.dataset.at;
   let back = active;
   if (how === 'undo') back = session.undo(); else session.reset();
+  keep();
   const restored = play.finished;
   play.finished = false;
   play.board.classList.remove('won');
