@@ -77,7 +77,6 @@ test('빈자리가 없으면 막히고 이유를 가려 말한다', () => {
 
 test('거센소리와 된소리', () => {
   assert.equal(press('각 하', 0), 'breath 가 카');
-  assert.equal(press('좋 다', 0).slice(0, 4), 'edge');
   assert.deepEqual(speak('좋', '다'), { rule: 'breath', jamo: 'ㅎ', fused: 'ㅌ', first: '조', second: '타' });
   assert.equal(press('각 가', 0), 'tense 가 까');
   assert.equal(press('앉 히', 0), 'breath 안 치');

@@ -107,7 +107,8 @@ button, .primary, .back { font: inherit; font-size: 15px; cursor: pointer; touch
 .goal.covered .ghost { display: none; }
 .goal.covered .tag { display: block; }
 .piece { padding: 0; border: 0; background: none; color: var(--ink); z-index: 1; }
-.piece .glyph, .loose .glyph { position: relative; }
+/* 누르는 사이에 글자 그림이 바뀌어도 누름을 놓치지 않도록 대상은 늘 단추 자신이다 */
+.piece .glyph, .loose .glyph { position: relative; pointer-events: none; }
 .piece::before { content: ""; position: absolute; inset: 7% 7% 9%; background: var(--type); border: 1.5px solid var(--ink); border-radius: 5px; box-shadow: 0 4px 0 var(--type-edge); }
 .piece .glyph { padding: 11% 11% 13%; }
 .piece:hover::before { background: #fff3d6; }

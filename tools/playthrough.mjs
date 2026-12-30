@@ -1,5 +1,6 @@
 // 실제 브라우저에서 처음부터 끝까지 두는 확인용 스크립트.
 // 실행: PLAYWRIGHT=<playwright 가 설치된 폴더> node tools/playthrough.mjs [--shots]
+// BROWSER=webkit 또는 firefox 를 주면 그 브라우저에서 62판 완주만 확인한다.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,10 +10,12 @@ import { loadLevel, act, FLOOR, WALL } from '../src/engine.js';
 import { solve } from '../src/solver.js';
 import { forgeEndless, seedFrom } from '../src/forge.js';
 
-const { chromium } = createRequire(join(process.env.PLAYWRIGHT ?? process.cwd(), 'x.js'))('playwright');
+const playwright = createRequire(join(process.env.PLAYWRIGHT ?? process.cwd(), 'x.js'))('playwright');
+const kind = process.env.BROWSER ?? 'chromium';
+const main = kind === 'chromium';
 const DOCS = fileURLToPath(new URL('../docs/', import.meta.url));
 const { server, url } = await serve();
-const browser = await chromium.launch();
+const browser = await playwright[kind].launch();
 const problems = [];
 const check = (ok, what) => { if (!ok) problems.push(what); };
 
@@ -44,30 +47,31 @@ async function playOut(page, level, what, { tap = false, wait = 0 } = {}) {
   await page.waitForSelector('.result:not([hidden])', { timeout: 3000 }).catch(() => problems.push(`${what}: 완성되지 않음`));
 }
 
-// 1. 휴대전화 폭 320px, 움직임 줄이기: 모든 판을 터치로 끝까지
+// 1. 휴대전화 폭 320px 에서 모든 판을 끝까지. Chromium 은 터치와 움직임 줄이기, 다른 브라우저는 움직임을 켠 채 마우스로
 {
-  const page = await open('320px', { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
-  page.calm = true;
+  const page = await open('320px', { viewport: { width: 320, height: 568 }, ...(main && { hasTouch: true, isMobile: true, reducedMotion: 'reduce' }) });
+  page.calm = main;
+  const hit = main ? 'tap' : 'click';
   await page.goto(url);
-  await page.tap('.cta a');
+  await page[hit]('.cta a');
   for (const lv of LEVELS) {
     await page.waitForFunction((id) => document.querySelector('.where span')?.textContent === id, lv.id);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${lv.id}: 가로로 넘침`);
     const cell = await page.$eval('.board > i', (e) => e.getBoundingClientRect().width);
     check(cell >= 44, `${lv.id}: 칸이 ${cell}px 로 너무 작음`);
-    await playOut(page, loadLevel(lv), lv.id, { tap: true });
+    await playOut(page, loadLevel(lv), lv.id, { tap: main });
     check((await page.textContent('.result')).includes('가장 짧은 길'), `${lv.id}: 최단 수로 기록되지 않음`);
-    if (lv !== LEVELS.at(-1)) await page.tap('[data-do=next]');
+    if (lv !== LEVELS.at(-1)) await page[hit]('[data-do=next]');
   }
-  await page.tap('.result .primary');
+  await page[hit]('.result .primary');
   await page.waitForSelector('.home');
   await page.reload();
   check(await page.locator('.slot.done').count() === LEVELS.length, '새로 고친 뒤 기록이 남지 않음');
-  console.log(`320px 터치: ${LEVELS.length}판 완주`);
+  console.log(`${kind} ${browser.version()} 320px: ${LEVELS.length}판 완주`);
 }
 
 // 2. 움직임 켠 채로: 오늘의 말판 셋, 끝없는 길 여섯 판. 기다리지 않고 빠르게 눌러도 어긋나지 않는지
-{
+if (main) {
   const page = await open('데스크톱', { viewport: { width: 1280, height: 800 } });
   await page.goto(url);
   const d = new Date();
@@ -89,7 +93,7 @@ async function playOut(page, level, what, { tap = false, wait = 0 } = {}) {
 }
 
 // 3. 키보드만으로: 고르기, 누르기, 되돌리기, 도움, 언어, 규칙, 공유
-{
+if (main) {
   const page = await open('키보드', { viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
   await page.goto(`${url}#2-3`);
   const at = () => page.evaluate(() => document.activeElement.dataset.at);
