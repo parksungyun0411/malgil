@@ -160,7 +160,7 @@ function drawPlay() {
     <main class="play">
       <div class="where"><span>${esc(play.title)}</span><span>${play.name()}</span></div>
       <div class="target"><span class="sr">${t.goalLabel}: ${word}</span>${wordArt(word)}
-        <span class="gloss">${lang() === 'en' ? `<b>${info.rr}</b> ${info.en}` : `<b>${word}</b> ${info.en}`}</span></div>
+        <span class="gloss">${lang() === 'en' ? `<b>${info.rr}</b> ${info.en}` : `<b>${word}</b>`}</span></div>
       <div class="stage"><div class="board" role="group" aria-label="${t.boardLabel(w, h)}" style="--w:${w};--h:${h}">${floor}${goals}<div class="layer"></div></div></div>
       <div class="desk">
         <p class="say" aria-live="polite"></p>
@@ -350,6 +350,13 @@ function announce(before, r, i) {
   say(`<b class="rule">${t.ruleNames[r.rule]}</b> <span class="formula">${before[first]} + ${before[second]} → ${after}</span>`, 'yes');
 }
 
+/** 완성한 낱말을 가리지 않는 구석. 구석마다 낱말이 있으면 판 아래에 찍는다. */
+function sealCorner() {
+  const { w, h, goals } = play;
+  const corners = { 'bottom right': w * h - 1, 'top right': w - 1, 'bottom left': w * (h - 1), 'top left': 0 };
+  return Object.keys(corners).find((k) => !goals.some(([i]) => i === corners[k])) ?? 'below';
+}
+
 function win(quiet = false) {
   const { session, par, word } = play;
   const n = session.count;
@@ -361,7 +368,7 @@ function win(quiet = false) {
   }
   play.board.classList.add('won');
   const seal = document.createElement('div');
-  seal.className = 'seal';
+  seal.className = `seal ${sealCorner()}`;
   seal.innerHTML = wordArt('말길');
   play.board.append(seal);
   const info = WORD_INFO.get(word);
@@ -380,7 +387,8 @@ function rewind(how) {
   const { session } = play;
   if (!session.count) return;
   const active = document.activeElement?.closest?.('.piece')?.dataset.at;
-  if (how === 'undo') session.undo(); else session.reset();
+  let back = active;
+  if (how === 'undo') back = session.undo(); else session.reset();
   const restored = play.finished;
   play.finished = false;
   play.board.classList.remove('won');
@@ -391,7 +399,7 @@ function rewind(how) {
   placePieces();
   say(esc(play.note()));
   refresh();
-  if (active !== undefined) nearest(Number(active))?.focus();
+  if (active !== undefined) nearest(Number(back)).focus();
   else if (restored) play.layer.querySelector('.piece')?.focus({ preventScroll: true });
 }
 

@@ -20,11 +20,11 @@ export function createSession({ w, h, cells, goals }) {
       if (r.ok) { states.push(r.cells); moves.push(i); }
       return r;
     },
+    /** 한 수 되돌리고, 되돌린 말이 서 있던 칸 번호를 준다. 되돌릴 수가 없으면 null */
     undo() {
-      if (!moves.length) return false;
+      if (!moves.length) return null;
       states.pop();
-      moves.pop();
-      return true;
+      return moves.pop();
     },
     reset() {
       states.length = 1;
