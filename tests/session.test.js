@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSession } from '../src/session.js';
+import { createStore } from '../src/store.js';
+import { shareText } from '../src/share.js';
+import { loadLevel } from '../src/engine.js';
+import { LEVELS } from '../src/levels.js';
+import { glyphParts, partCenter } from '../src/glyph.js';
+import { TEXT } from '../src/i18n.js';
+import { CHO, JUNG, JONG, compose } from '../src/hangul.js';
+
+const level = () => loadLevel(LEVELS.find((l) => l.id === '2-3'));
+
+test('두고, 되돌리고, 처음으로', () => {
+  const s = createSession(level());
+  const first = s.cells.join('');
+  assert.ok(s.play(12).ok);
+  assert.equal(s.count, 1);
+  assert.equal(s.play(0).ok, false);
+  assert.equal(s.count, 1, '막힌 수는 세지 않는다');
+  assert.equal(s.undo(), 12);
+  assert.equal(s.cells.join(''), first);
+  assert.equal(s.undo(), null);
+  s.play(12);
+  s.play(9);
+  s.reset();
+  assert.deepEqual([s.count, s.cells.join('')], [0, first]);
+});
+
+test('도움만 따라가면 최단 수로 완성되고, 막다른 상태에서는 null 을 준다', () => {
+  const s = createSession(level());
+  while (!s.won) s.play(s.hint());
+  assert.equal(s.count, 4);
+  assert.equal(s.chant, 'ㅗㅗㅘㅘ');
+  s.reset();
+  s.play(6);
+  assert.equal(s.hint(), null);
+});
+
+test('기록은 더 적은 수로 풀었을 때만 바뀌고 다시 열어도 남는다', () => {
+  const box = new Map();
+  const storage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
+  const store = createStore(storage);
+  store.record('1-1', 5);
+  store.record('1-1', 7);
+  assert.equal(store.get('best')['1-1'], 5);
+  store.record('1-1', 3);
+  assert.equal(createStore(storage).get('best')['1-1'], 3);
+});
+
+test('저장소가 없거나 값이 깨져도 처음 상태로 시작한다', () => {
+  const broken = createStore({ getItem: () => '{깨짐', setItem() { throw new Error('막힘'); } });
+  broken.set('sound', false);
+  assert.equal(broken.get('sound'), false);
+  assert.equal(createStore(null).get('last'), '1-1');
+});
+
+test('공유 글에는 낱말, 수, 모음, 주소가 들어간다', () => {
+  const base = { title: '말길 2-3', word: '사과', chant: 'ㅗㅗㅘㅘ', url: 'https://example.test/#2-3' };
+  assert.equal(shareText({ ...base, count: 4, par: 4, lang: 'ko' }), '말길 2-3 「사과」\n4수 (최소 4수) ◎\nㅗㅗㅘㅘ\nhttps://example.test/#2-3');
+  assert.ok(!shareText({ ...base, count: 6, par: 4, lang: 'en' }).includes('◎'));
+});
+
+test('모든 첫소리·모음·받침을 칸 안에 그린다', () => {
+  const inside = (svg, what) => {
+    for (const [, x, y] of svg.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)) assert.ok(x >= 4 && x <= 96 && y >= 4 && y <= 96, `${what} ${x},${y}`);
+    assert.ok(!svg.includes('NaN') && !svg.includes('undefined'), what);
+  };
+  for (const c of CHO) for (const v of JUNG) inside(glyphParts(compose(c, v)), c + v);
+  for (const v of JUNG) for (const f of JONG) inside(glyphParts(compose('ㅎ', v, f)), v + f);
+  for (const f of JONG.slice(1)) inside(glyphParts(f), f);
+  assert.equal(partCenter('각', 'c').length, 2);
+});
+
+test('짧은 획의 점은 그 모음이 움직이는 쪽에 찍힌다', () => {
+  const dots = (s) => [...glyphParts(s).matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  const post = (s) => Number(/class="v"><path d="M([\d.]+)/.exec(glyphParts(s))[1]);
+  assert.ok(dots('가')[0][0] > post('가') && dots('거')[0][0] < post('거'));
+  assert.equal(dots('갸').length, 2);
+  assert.equal(dots('교').length, 2);
+  assert.equal(dots('그').length + dots('기').length, 0);
+});
+
+test('한국어와 영어 문구의 열쇠가 서로 같다', () => {
+  const keys = (o, at = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? keys(v, `${at}${k}.`) : [`${at}${k}`]));
+  assert.deepEqual(keys(TEXT.ko).sort(), keys(TEXT.en).sort());
+  for (const id of Object.keys(TEXT.ko.notes)) assert.ok(LEVELS.some((l) => l.id === id), id);
+});
