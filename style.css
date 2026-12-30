@@ -25,6 +25,7 @@ ol, ul { list-style: none; }
 a { color: inherit; }
 button, .primary, .back { font: inherit; font-size: 15px; cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid #f2b632; outline-offset: 2px; }
+h1:focus { outline: 0; }
 /* 밝은 종이 위에서는 노란 테두리가 묻힌다 */
 .sheet :focus-visible, #book :focus-visible { outline-color: var(--focus-paper); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -37,6 +38,9 @@ button, .primary, .back { font: inherit; font-size: 15px; cursor: pointer; touch
 .glyph .v circle { fill: var(--seal); stroke: none; }
 .glyph .f { stroke: var(--cargo); }
 .word-art { display: inline-flex; }
+
+#unsaved { padding: 10px 16px; background: var(--paper); color: var(--ink); font-size: 15px; }
+#unsaved:empty { display: none; }
 
 /* 위쪽 줄 */
 .bar { display: flex; align-items: center; gap: 2px; max-width: 1080px; margin: 0 auto; padding: 8px 10px; }
@@ -83,7 +87,7 @@ button, .primary, .back { font: inherit; font-size: 15px; cursor: pointer; touch
 /* 말판 */
 .play { max-width: 1080px; margin: 0 auto; padding: 0 12px 32px; display: grid; gap: 10px; }
 .where { display: flex; gap: 10px; font-size: 14px; color: #c5d8cc; font-variant-numeric: tabular-nums; }
-.target { display: flex; align-items: center; gap: 14px; }
+.target { display: flex; align-items: center; gap: 14px; font: inherit; }
 .target .word-art { gap: 2px; background: var(--paper); padding: 3px 5px; border-radius: 3px; flex: none; }
 .target .glyph { width: 40px; height: 40px; }
 .gloss { font-size: 15px; line-height: 1.4; }

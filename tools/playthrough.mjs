@@ -1,10 +1,11 @@
 // 실제 브라우저에서 처음부터 끝까지 두는 확인용 스크립트.
 // 실행: PLAYWRIGHT=<playwright 가 설치된 폴더> node tools/playthrough.mjs [--shots]
-// BROWSER=webkit 또는 firefox 를 주면 그 브라우저에서 길 이야기 완주만 확인한다.
+// BROWSER=webkit 또는 firefox 를 주면 그 브라우저에서 길 이야기 완주, 자판으로 누른 뒤의 초점, 저장만 확인한다.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from './serve.mjs';
+import { pressEach, blocked, full } from './checks.mjs';
 import { LEVELS } from '../src/levels.js';
 import { loadLevel, act, FLOOR, WALL } from '../src/engine.js';
 import { solve } from '../src/solver.js';
@@ -19,9 +20,10 @@ const browser = await playwright[kind].launch();
 const problems = [];
 const check = (ok, what) => { if (!ok) problems.push(what); };
 
-async function open(name, options) {
+async function open(name, options, init) {
   const context = await browser.newContext({ locale: 'ko-KR', ...options });
   const page = await context.newPage();
+  if (init) await page.addInitScript(init);
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${name} 콘솔: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`${name} 예외: ${e.message}`));
   page.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('data:')) problems.push(`${name} 외부 요청: ${r.url()}`); });
@@ -322,6 +324,198 @@ if (main) {
   await soon(page, 'html[lang=en]', '언어 설정이 다른 탭에 닿지 않음');
   check((await page.textContent('.result')).includes('shortest road'), '탭 둘: 다 푼 판의 글이 영어로 바뀌지 않음');
   console.log('탭 두 개 확인');
+}
+
+// 글자를 합친 직후 그 글자를 누르고 있는 사이에 움직임이 끝나도 누름이 남는지
+{
+  const page = await open('이어 누르기');
+  await page.goto(`${url}#2-1`);
+  const [first, second, third] = solve(loadLevel(LEVELS.find((lv) => lv.id === '2-1'))).moves;
+  await page.click(`.piece[data-at="${first}"]`);
+  await page.waitForTimeout(400);
+  const box = await page.locator(`.piece[data-at="${third}"]`).boundingBox();
+  await page.click(`.piece[data-at="${second}"]`);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  check(await page.waitForSelector('.result:not([hidden])', { timeout: 3000 }).then(() => true, () => false), '합친 직후 누르고 있던 누름이 사라짐');
+  await page.context().close();
+  console.log('합친 직후 이어 누르기 확인');
+}
+
+// 8. 누를 수 있는 것을 모두 자판으로 눌러 보고, 그때마다 초점이 남는지
+{
+  const page = await open('자판', { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  await page.goto(url);
+  const best = Object.fromEntries(LEVELS.map((lv) => [lv.id, lv.par]));
+  const settle = () => page.waitForTimeout(30);
+  const screen = (hash, { level, count = 0, ...saved } = {}, then = async () => {}) => async () => {
+    const going = count ? { at: hash.slice(1), moves: solve(level).moves.slice(0, count) } : null;
+    await page.evaluate((text) => localStorage.setItem('malgil', text), JSON.stringify({ best, sound: false, going, ...saved }));
+    await page.goto('about:blank');
+    await page.goto(url + hash);
+    await page.waitForSelector('.home, .play');
+    await then();
+  };
+  const level = loadLevel(LEVELS.find((lv) => lv.id === '2-5'));
+  const { moves } = solve(level);
+  const finish = (lv) => async () => {
+    await page.click(`.piece[data-at="${solve(lv).moves.at(-1)}"]`);
+    await page.waitForSelector('.result:not([hidden])');
+  };
+  const share = async () => {
+    await finish(level)();
+    await page.click('[data-do=share]');
+    await page.waitForSelector('.copy:not([hidden])');
+  };
+  const road = forgeEndless(77, 3);
+  const daily = forgeEndless(seedFrom('malgil 2026-12-25'), 1);
+  const last = { level, count: moves.length - 1 };
+  const screens = {
+    '첫 목록': screen('', { best: {} }),
+    '다 푼 목록': screen('', { endless: { seed: 77, stage: 4 } }),
+    '규칙을 연 목록': screen('', {}, () => page.click('[data-do=rules]')),
+    '판의 처음': screen('#2-5'),
+    '한 수 둔 판': screen('#2-5', { level, count: 1 }),
+    '두 수 둔 판': screen('#2-5', { level, count: 2 }),
+    '끝낸 판': screen('#2-5', last, finish(level)),
+    '결과를 복사한 판': screen('#2-5', last, share),
+    '끝낸 끝없는 길': screen('#road/77/4', { level: road, count: solve(road).moves.length - 1, endless: { seed: 77, stage: 4 } }, finish(road)),
+    '끝낸 지난 날짜의 판': screen('#daily/2026-12-25/1', { level: daily, count: solve(daily).moves.length - 1 }, finish(daily)),
+  };
+  let tried = 0;
+  for (const [name, ready] of Object.entries(screens)) {
+    const keys = /둔 판|^끝낸 판/.test(name) ? ['Enter', 'z', 'r', 'h', 'ArrowRight'] : ['Enter'];
+    for (const key of keys) {
+      const { tried: n, lost } = await pressEach(page, ready, settle, key);
+      check(n > 0, `${name}: 누를 것이 없음`);
+      tried += n;
+      check(lost.length === 0, `${name}: 누른 뒤 초점을 잃음 ${lost.join(', ')}`);
+    }
+  }
+  console.log(`화면 ${Object.keys(screens).length}가지에서 자판으로 ${tried}번 눌러 봄`);
+}
+
+// 9. 저장소가 막히거나 꽉 차거나 망가져도 이번 방문의 기록과 설정은 남는지
+{
+  const size = { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' };
+  const seed = (page, text) => page.evaluate((v) => { window.full = false; localStorage.setItem('malgil', v); }, text);
+  const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('malgil')));
+  const reopen = async (page, hash = '') => { await page.goto('about:blank'); await page.goto(url + hash); };
+  const to = async (page, hash, title) => {
+    await page.evaluate((h) => { location.hash = h; }, hash);
+    await page.waitForFunction((want) => (want ? document.querySelector('.where span')?.textContent === want : document.querySelector('.home')), title);
+  };
+  const solveLevel = async (page, lv) => {
+    await to(page, lv.id, lv.id);
+    await playOut(page, loadLevel(lv), `저장 ${lv.id}`);
+  };
+  const done = (page) => page.locator('.slot.done').count();
+  const sound = (page) => page.getAttribute('[data-do=sound]', 'aria-pressed');
+  const notice = async (page) => (await page.locator('#unsaved').allTextContents()).join('');
+  const old = { best: { '1-1': 9 }, last: '1-1', lang: 'ko', sound: true, endless: { seed: 77, stage: 1 }, longest: 0, daily: null, going: null };
+
+  /** 소리를 끄고, 세 판과 끝없는 길 한 판을 풀고, 두던 판을 남기고, 언어를 바꾼 뒤에 모두 그대로인지. */
+  async function visit(page, name) {
+    await page.click('[data-do=sound]');
+    for (const lv of LEVELS.slice(0, 3)) await solveLevel(page, lv);
+    check(await sound(page) === 'false', `${name}: 끈 소리가 다시 켜짐`);
+    await to(page, '');
+    check(await done(page) === 3, `${name}: 푼 기록이 ${await done(page)}개만 남음`);
+    await page.click('.modes a[href^="#road/"]:not(.renew)');
+    await page.waitForSelector('.play');
+    const from = Number((await page.evaluate(() => location.hash)).split('/')[1]);
+    await playOut(page, forgeEndless(from, 0), `${name} 끝없는 길`);
+    await page.click('[data-do=next]');
+    await page.waitForFunction((h) => location.hash === h && document.querySelector('.count b')?.textContent.startsWith('0'), `#road/${from}/2`);
+    check(!(await page.textContent('.say')).includes('주소로 연 판'), `${name}: 내 끝없는 길이 주소로 연 판으로 바뀜`);
+    await page.click(`.piece[data-at="${solve(forgeEndless(from, 1)).moves[0]}"]`);
+    await to(page, '');
+    check(await page.getAttribute('.modes a:nth-child(2)', 'href') === `#road/${from}/2`, `${name}: 끝없는 길이 되돌아감`);
+    await page.click('.modes a:nth-child(2)');
+    await page.waitForSelector('.play');
+    check((await page.textContent('.say')).includes('두던 데서'), `${name}: 두던 판이 이어지지 않음`);
+    await to(page, '');
+    await page.click('[data-do=lang]');
+    await page.click('[data-do=sound]');
+    check(await page.getAttribute('html', 'lang') === 'en' && await sound(page) === 'true', `${name}: 고른 언어나 소리가 되돌아감`);
+  }
+  const rows = {
+    async '저장소가 막힘'(name) {
+      const page = await open(name, size, blocked);
+      await page.goto(url);
+      await visit(page, name);
+      check(await notice(page) !== '', `${name}: 저장하지 못한다는 안내가 없음`);
+    },
+    async '처음 왔는데 꽉 참'(name) {
+      const page = await open(name, size, full);
+      await page.goto(url);
+      await visit(page, name);
+      check(await notice(page) !== '', `${name}: 저장하지 못한다는 안내가 없음`);
+    },
+    async '예전 기록이 있고 꽉 참, 뒤에 공간이 남'(name) {
+      const page = await open(name, size, full);
+      await page.goto(url);
+      await seed(page, JSON.stringify(old));
+      await reopen(page);
+      await visit(page, name);
+      check(await notice(page) !== '', `${name}: 저장하지 못한다는 안내가 없음`);
+      check(JSON.stringify(await stored(page)) === JSON.stringify(old), `${name}: 꽉 찬 저장소가 바뀜`);
+      await page.evaluate(() => { window.full = false; });
+      await page.click('[data-do=lang]');
+      const now = await stored(page);
+      check(await notice(page) === '' && Object.keys(now.best).length === 3 && now.endless.stage === 2 && now.longest === 1, `${name}: 공간이 난 뒤에도 저장되지 않음`);
+    },
+    async '망가진 값'(name) {
+      const page = await open(name, size);
+      await page.goto(url);
+      const odd = '{"best":[1],"last":3,"lang":"fr","sound":"x","endless":"x","longest":"x","daily":3,"going":{"at":1}}';
+      for (const text of [odd, '', '{', '[]', 'null', '"글"']) {
+        await seed(page, text);
+        await reopen(page);
+        check(await done(page) === 0, `${name} ${text}: 처음 상태가 아님`);
+        await solveLevel(page, LEVELS[0]);
+        check(Object.keys((await stored(page)).best).join() === '1-1', `${name} ${text}: 저장되지 않음`);
+        // 쓰는 도중에 읽을 수 없게 되어도 이번 방문의 기록은 남는다
+        await seed(page, text);
+        await solveLevel(page, LEVELS[1]);
+        check(Object.keys((await stored(page)).best).length === 2, `${name}, 쓰는 도중 ${text}: 이번 방문의 기록이 사라짐`);
+      }
+      check(await notice(page) === '', `${name}: 저장되는데 안내가 뜸`);
+    },
+    async '첫 배포 때의 형식'(name) {
+      const page = await open(name, size);
+      await page.goto(url);
+      await seed(page, JSON.stringify({ best: { '1-1': 9 }, last: '1-2', lang: 'ko', sound: false, endless: { seed: 77, stage: 2 }, longest: 1, daily: null }));
+      await reopen(page);
+      check(await done(page) === 1 && await sound(page) === 'false', `${name}: 옛 기록을 읽지 못함`);
+      await solveLevel(page, LEVELS[1]);
+      const now = await stored(page);
+      check(Object.keys(now.best).length === 2 && now.endless.stage === 2 && now.sound === false, `${name}: 옛 기록이 지워짐`);
+    },
+    async '탭 두 개, 한쪽만 꽉 참'(name) {
+      const page = await open(name, size, full);
+      await page.goto(url);
+      const other = await page.context().newPage();
+      await other.goto(url);
+      await solveLevel(page, LEVELS[0]);
+      await other.click('[data-do=sound]');
+      await page.waitForSelector('[data-do=sound][aria-pressed=false]', { timeout: 3000 });
+      await solveLevel(other, LEVELS[1]);
+      await to(page, '');
+      check(await done(page) === 2, `${name}: 두 탭의 기록이 ${await done(page)}개만 보임`);
+      await page.evaluate(() => { window.full = false; });
+      await solveLevel(page, LEVELS[2]);
+      const now = await stored(page);
+      check(Object.keys(now.best).length === 3 && now.sound === false, `${name}: 공간이 난 뒤 기록이 합쳐지지 않음`);
+    },
+  };
+  for (const [name, run] of Object.entries(rows)) {
+    const had = problems.length;
+    await run(name).catch((e) => problems.push(`저장, ${name}: ${e.message.split('\n')[0]}`));
+    if (problems.length === had) console.log(`저장: ${name}`);
+  }
 }
 
 if (process.argv.includes('--shots')) {

@@ -93,6 +93,32 @@ test('탭 두 개가 같은 저장소를 번갈아 써도 서로의 기록을 �
   assert.equal(b.get('lang'), 'en');
 });
 
+test('공간이 꽉 차 쓰기만 실패해도 이번 방문의 기록과 설정이 남고, 다시 써지면 한꺼번에 저장한다', () => {
+  const storage = {
+    text: JSON.stringify({ best: { '1-1': 4 }, sound: true, endless: { seed: 7, stage: 3 }, last: '1-1' }),
+    full: true,
+    getItem() { return this.text; },
+    setItem(_, v) { if (this.full) throw new Error('꽉 참'); this.text = v; },
+  };
+  const store = createStore(storage);
+  assert.equal(store.failed, false);
+  store.set('sound', false);
+  store.set('endless', { seed: 7, stage: 4 });
+  store.record('1-2', 2);
+  store.record('1-1', 3);
+  store.set('last', '1-3');
+  assert.deepEqual(['sound', 'endless', 'last', 'best'].map(store.get), [false, { seed: 7, stage: 4 }, '1-3', { '1-1': 3, '1-2': 2 }]);
+  assert.equal(store.failed, true);
+  storage.text = JSON.stringify({ best: { '1-1': 4, '2-1': 6 }, sound: true, lang: 'en' }); // 그사이 다른 탭이 저장했다
+  store.refresh();
+  assert.deepEqual(['sound', 'lang', 'best'].map(store.get), [false, 'en', { '1-1': 3, '1-2': 2, '2-1': 6 }]);
+  storage.full = false;
+  store.set('longest', 4);
+  assert.equal(store.failed, false);
+  const saved = createStore(storage);
+  assert.deepEqual(['sound', 'endless', 'last', 'best', 'longest'].map(saved.get), [false, { seed: 7, stage: 4 }, '1-3', { '1-1': 3, '1-2': 2, '2-1': 6 }, 4]);
+});
+
 test('저장소가 없거나 값이 깨져도 처음 상태로 시작한다', () => {
   const broken = createStore({ getItem: () => '{깨짐', setItem() { throw new Error('막힘'); } });
   broken.set('sound', false);

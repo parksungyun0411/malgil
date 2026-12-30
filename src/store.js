@@ -32,21 +32,30 @@ const JOIN = {
 };
 const join = (k, now, old) => (JOIN[k] ? JOIN[k](now, old) : now);
 
-export function createStore(storage) {
+/** onSet 은 값을 정할 때마다 부른다. 그때 failed 를 보면 저장됐는지 알 수 있다. */
+export function createStore(storage, onSet = () => {}) {
   const data = clean(null);
+  const unsaved = new Map(); // 쓰지 못한 변경. 다시 써질 때까지 들고 있는다
   const store = {
     get: (k) => data[k],
-    /** 다른 탭이 저장한 값을 들인다. 저장된 값이 없거나 깨졌으면 지금 값을 그대로 쓴다. */
+    get failed() { return unsaved.size > 0; },
+    /** 다른 탭이 저장한 값을 들이고, 이 탭이 아직 저장하지 못한 변경을 그 위에 더한다. 저장된 값이 없거나 깨졌으면 지금 값을 그대로 쓴다. */
     refresh() {
       let saved = null;
       try { saved = JSON.parse(storage.getItem(KEY)); } catch { /* 아래에서 거른다 */ }
       if (!isRecord(saved)) return;
       for (const [k, v] of Object.entries(clean(saved))) data[k] = join(k, v, data[k]);
+      for (const [k, v] of unsaved) data[k] = join(k, v, data[k]);
     },
     set(k, v) {
       store.refresh();
       data[k] = join(k, v, data[k]);
-      try { storage.setItem(KEY, JSON.stringify(data)); } catch { /* 저장이 막혀 있으면 메모리에만 둔다 */ }
+      unsaved.set(k, data[k]);
+      try {
+        storage.setItem(KEY, JSON.stringify(data));
+        unsaved.clear();
+      } catch { /* 저장이 막혔거나 공간이 모자라면 메모리에만 둔다 */ }
+      onSet();
     },
     /** 판을 끝냈을 때 부른다. 더 적은 수로 풀었을 때만 바꾼다. */
     record(id, count) {
