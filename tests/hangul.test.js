@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CHO, JUNG, JONG, isSyllable, isConsonant, decompose, compose,
-  vowelVector, addVowels, loadFinal, unloadFinal, fuseConsonants,
+  vowelVector, addVowels, vowelSums, loadFinal, unloadFinal, fuseConsonants,
 } from '../src/hangul.js';
 
 test('현대 한글 음절 11,172자를 모두 분해했다가 다시 조합하면 제자리다', () => {
@@ -72,6 +72,15 @@ test('모음 더하기의 대표 짝', () => {
   const table = { ㅏㅣ: 'ㅐ', ㅓㅣ: 'ㅔ', ㅗㅏ: 'ㅘ', ㅜㅓ: 'ㅝ', ㅏㅏ: 'ㅑ', ㅗㅗ: 'ㅛ', ㅘㅣ: 'ㅙ', ㅗㅐ: 'ㅙ', ㅡㅣ: 'ㅢ', ㅡㅓ: 'ㅓ', ㅡㅡ: 'ㅡ' };
   for (const [k, v] of Object.entries(table)) assert.equal(addVowels(k[0], k[1]), v, k);
   for (const k of ['ㅏㅓ', 'ㅗㅜ', 'ㅏㅜ', 'ㅗㅓ', 'ㅣㅣ', 'ㅑㅏ', 'ㅢㅏ']) assert.equal(addVowels(k[0], k[1]), null, k);
+});
+
+test('규칙 책의 모음 더하기 표에는 합쳐지는 짝이 모두 있고, 표에서 뺀 ㅡ 와 ㅢ 는 글로 적은 대로다', () => {
+  const pair = (a, b, v) => `${[a, b].sort().join('+')}=${v}`;
+  const rest = JUNG.filter((v) => v !== 'ㅡ');
+  const real = rest.flatMap((a, i) => rest.slice(i).filter((b) => addVowels(a, b)).map((b) => pair(a, b, addVowels(a, b))));
+  assert.deepEqual(vowelSums().map(([a, b, v]) => pair(a, b, v)).sort(), real.sort());
+  for (const v of JUNG) assert.equal(addVowels('ㅢ', v), null, `ㅢ+${v}`);
+  for (const v of rest.filter((x) => x !== 'ㅢ')) assert.equal(addVowels('ㅡ', v), v === 'ㅣ' ? 'ㅢ' : v, `ㅡ+${v}`);
 });
 
 test('받침은 한글에 있는 짝만 둘까지 싣는다', () => {

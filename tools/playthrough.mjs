@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { serve } from './serve.mjs';
 import { pressEach, blocked, full } from './checks.mjs';
 import { LEVELS } from '../src/levels.js';
-import { loadLevel, act, FLOOR, WALL } from '../src/engine.js';
+import { loadLevel, act, speak, FLOOR, WALL } from '../src/engine.js';
+import { JUNG, addVowels, isSyllable } from '../src/hangul.js';
 import { solve } from '../src/solver.js';
 import { forgeEndless, seedFrom } from '../src/forge.js';
 
@@ -203,6 +204,17 @@ if (main) {
   check((await page.textContent('.result')).includes('shortest road'), '영어로 바뀌지 않음');
   await page.click('[data-do=rules]');
   check(await page.locator('#book[open] .vowels li').count() === 12, '규칙이 열리지 않음');
+  for (const text of await page.$$eval('.rules .demo', (els) => els.map((e) => e.getAttribute('aria-label')))) {
+    const [from, to] = text.split(' → ');
+    const [a, b] = from.split('+');
+    const { first, second } = isSyllable(b) ? speak(a, b) : { second: act({ w: 2, h: 1, cells: [a, b] }, 0).cells[1] };
+    const real = [first, second].filter(Boolean).join('+');
+    check(real === to, `규칙의 예가 실제와 다름: ${text}, 실제 ${real}`);
+  }
+  const sums = await page.$$eval('.sums li', (els) => els.map((e) => e.textContent.split(/ [+=] /)));
+  check(sums.every(([a, b, v]) => addVowels(a, b) === v), '모음 더하기 표가 실제와 다름');
+  const missing = JUNG.flatMap((a) => JUNG.filter((b) => a <= b && ![a, b].includes('ㅡ') && addVowels(a, b) && !sums.some(([x, y]) => [x, y].sort().join() === [a, b].sort().join())).map((b) => a + b));
+  check(missing.length === 0, `모음 더하기 표에 빠진 짝: ${missing.join(', ')}`);
   await page.keyboard.press('Escape');
   // 막다른 상태를 도움이 알려 주는지: 2-5 에서 아를 먼저 움직이면 사과를 만들 수 없다
   await page.goto(`${url}#2-5`);
@@ -342,6 +354,68 @@ if (main) {
   check(await page.waitForSelector('.result:not([hidden])', { timeout: 3000 }).then(() => true, () => false), '합친 직후 누르고 있던 누름이 사라짐');
   await page.context().close();
   console.log('합친 직후 이어 누르기 확인');
+}
+
+// 결과에 적는 말이 처음 풀었을 때와 전보다 짧게, 같게, 길게 풀었을 때 모두 맞는지. 누르고 있는 Enter 가 결과를 지나치지 않는지
+{
+  const page = await open('결과', { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  await page.goto(url);
+  /** 엉뚱한 글자부터 움직인 뒤 가장 짧게 푼 길. 돌아갈 길이 없는 판이면 undefined */
+  const detour = (level, par) => level.cells.flatMap((_, i) => {
+    const r = act(level, i);
+    const rest = r.ok && solve({ ...level, cells: r.cells })?.moves;
+    return rest && rest.length + 1 > par ? [[i, ...rest]] : [];
+  })[0];
+  const at = LEVELS.findIndex((x) => detour(loadLevel(x), x.par));
+  const lv = LEVELS[at];
+  const level = loadLevel(lv);
+  const [short, long] = [solve(level).moves, detour(level, lv.par)];
+  const ready = async (hash, saved) => {
+    await page.evaluate((text) => localStorage.setItem('malgil', text), JSON.stringify({ sound: false, lang: 'ko', ...saved }));
+    await page.goto('about:blank');
+    await page.goto(url + hash);
+    await page.waitForSelector('.play');
+  };
+  const said = () => page.textContent('.result p');
+  for (const [name, old, moves, kept] of [
+    ['처음, 가장 짧게', undefined, short, short.length], ['처음, 돌아서', undefined, long, long.length],
+    ['전보다 짧게', long.length, short, short.length], ['전과 같게', short.length, short, short.length], ['전보다 길게', short.length, long, short.length],
+  ]) {
+    await ready(`#${lv.id}`, { best: old ? { [lv.id]: old } : {} });
+    for (const i of moves) await page.click(`.piece[data-at="${i}"]`);
+    await page.waitForSelector('.result:not([hidden])');
+    const extra = moves.length - lv.par;
+    const want = `${moves.length}수, ${extra ? `${extra}수 더 짧은 길이 있습니다` : '가장 짧은 길입니다'}`;
+    check(await said() === want, `${name}: "${await said()}", "${want}" 이어야 함`);
+    check(await page.evaluate((id) => JSON.parse(localStorage.getItem('malgil')).best[id], lv.id) === kept, `${name}: 남은 기록이 ${kept}수가 아님`);
+    await page.click('.back');
+    check(await page.textContent(`.slot[href="#${lv.id}"] .tick`) === (kept === lv.par ? '◎' : '○'), `${name}: 목록의 표시가 다름`);
+  }
+  const d = new Date();
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  for (const [done, n, all] of [[[], 1, false], [[1, 2], 1, false], [[1, 2], 3, true], [[1, 2, 3], 2, true]]) {
+    await ready(`#daily/${date}/${n}`, { daily: { date, done } });
+    await playOut(page, forgeEndless(seedFrom(`malgil ${date}`), [1, 5, 9][n - 1]), `오늘 ${done}, ${n}`);
+    check((await page.textContent('.result')).includes('셋을 모두') === all, `오늘의 말판 ${done.length}개를 풀고 ${n}번을 푼 뒤의 문구가 다름`);
+  }
+
+  const hold = async (key, times = 8) => {
+    for (let n = 0; n < times; n++) { await page.keyboard.down(key); await page.waitForTimeout(40); }
+    await page.keyboard.up(key);
+  };
+  await ready(`#${lv.id}`, {});
+  await page.focus(`.piece[data-at="${short[0]}"]`);
+  await hold('Enter');
+  check(await page.textContent('.count b') === '1수', `Enter 를 누르고 있으면 ${await page.textContent('.count b')}까지 감`);
+  await ready(`#${lv.id}`, { going: { at: lv.id, moves: short.slice(0, -1) } });
+  await page.focus(`.piece[data-at="${short.at(-1)}"]`);
+  await hold('Enter');
+  check(await page.locator('.result:not([hidden])').count() === 1 && page.url().endsWith(`#${lv.id}`), '누르고 있던 Enter 가 결과를 지나침');
+  await page.focus('.result .primary');
+  await hold('Enter');
+  check(page.url().endsWith(`#${LEVELS[at + 1].id}`) && await page.textContent('.count b') === '0수', '결과에서 누르고 있던 Enter 가 다음 판까지 건드림');
+  await page.context().close();
+  console.log('결과에 적는 말과 누르고 있는 Enter 확인');
 }
 
 // 8. 누를 수 있는 것을 모두 자판으로 눌러 보고, 그때마다 초점이 남는지

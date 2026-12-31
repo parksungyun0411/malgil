@@ -69,6 +69,12 @@ export function addVowels(a, b) {
   return BY_STROKES.get(sum.join()) ?? null;
 }
 
+/** 규칙 책에 싣는 모음 더하기 표 [[모음, 모음, 합], ...]. ㅡ 는 거의 모든 모음과 합쳐지므로 표에서 빼고 글로 적는다. */
+export function vowelSums() {
+  const order = [...'ㅗㅜㅏㅓㅑㅕㅐㅔㅚㅟㅘㅝㅣ'];
+  return order.flatMap((a, i) => order.slice(i).map((b) => [a, b, addVowels(a, b)])).filter(([, , v]) => v);
+}
+
 // ── 받침 ────────────────────────────────────────────────
 const CLUSTERS = {
   ㄳ: 'ㄱㅅ', ㄵ: 'ㄴㅈ', ㄶ: 'ㄴㅎ', ㄺ: 'ㄹㄱ', ㄻ: 'ㄹㅁ', ㄼ: 'ㄹㅂ',

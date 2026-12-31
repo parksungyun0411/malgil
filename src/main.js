@@ -2,7 +2,7 @@
 import { CHAPTERS, LEVELS } from './levels.js';
 import { WORD_INFO } from './words.js';
 import { loadLevel, FLOOR, WALL } from './engine.js';
-import { decompose, isSyllable, vowelVector } from './hangul.js';
+import { decompose, isSyllable, vowelSums, vowelVector } from './hangul.js';
 import { createSession } from './session.js';
 import { KEY, createStore, resumeAt, nextDaily, roadAfter } from './store.js';
 import { createAudio } from './audio.js';
@@ -481,7 +481,7 @@ function openBook() {
   const shown = { load: '가+ㅁ=감', link: '각+아=가+가', merge: '사+이=새', breath: '각+하=가+카', tense: '각+가=가+까', drop: '좋+아=조+아' };
   const draw = (f) => [...f].map((c) => (c === '+' || c === '=' ? `<i>${c === '=' ? '→' : '+'}</i>` : glyphSvg(c))).join('');
   const rules = Object.entries(shown).map(([k, f]) => `<li><span class="demo" role="img" aria-label="${f.replace('=', ' → ')}">${draw(f)}</span><span><b>${t.ruleNames[k]}</b> ${b.items[k]}</span></li>`).join('');
-  const sums = ['ㅡ+ㅏ=ㅏ', 'ㅏ+ㅏ=ㅑ', 'ㅓ+ㅓ=ㅕ', 'ㅗ+ㅗ=ㅛ', 'ㅜ+ㅜ=ㅠ', 'ㅗ+ㅏ=ㅘ', 'ㅜ+ㅓ=ㅝ', 'ㅏ+ㅣ=ㅐ', 'ㅓ+ㅣ=ㅔ', 'ㅗ+ㅣ=ㅚ', 'ㅜ+ㅣ=ㅟ', 'ㅡ+ㅣ=ㅢ', 'ㅑ+ㅣ=ㅒ', 'ㅕ+ㅣ=ㅖ', 'ㅘ+ㅣ=ㅙ', 'ㅝ+ㅣ=ㅞ'].map((x) => `<li>${x.replace('+', ' + ').replace('=', ' = ')}</li>`).join('');
+  const sums = vowelSums().map(([x, y, sum]) => `<li>${x} + ${y} = ${sum}</li>`).join('');
   book.setAttribute('aria-label', t.rules);
   book.innerHTML = `<div class="page"><button data-do="close" autofocus>${t.close}</button>
     <h2>${b.move}</h2><p>${b.moveText}</p><ul class="vowels">${vowels}</ul>
@@ -591,6 +591,7 @@ app.addEventListener('focusin', (e) => {
 
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 document.addEventListener('keydown', (e) => {
+  if (e.repeat && e.key === 'Enter') return e.preventDefault(); // 누르고 있으면 결과를 보기도 전에 다음 판으로 넘어간다
   if (!play || book.open || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('textarea')) return;
   const step = ARROWS[e.key];
   if (step) {
