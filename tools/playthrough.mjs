@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from './serve.mjs';
-import { pressEach, blocked, full } from './checks.mjs';
+import { pressEach, tabDuring, blocked, full } from './checks.mjs';
 import { LEVELS } from '../src/levels.js';
 import { loadLevel, act, speak, FLOOR, WALL } from '../src/engine.js';
 import { JUNG, addVowels, isSyllable } from '../src/hangul.js';
@@ -469,6 +469,34 @@ if (main) {
     }
   }
   console.log(`화면 ${Object.keys(screens).length}가지에서 자판으로 ${tried}번 눌러 봄`);
+  await page.context().close();
+
+  // 말이 옮겨 가는 동안 Tab 으로 다른 것에 가도 초점이 남는지. 합쳐져 사라질 말에 가 있을 때도 본다
+  const slow = await open('움직이는 동안', { viewport: { width: 1280, height: 800 } }, () => {
+    const { setTimeout: wait } = window;
+    window.setTimeout = (f, ms, ...rest) => wait(f, ms * 6, ...rest);
+  });
+  await slow.goto(url);
+  let moved = 0;
+  for (const [id, count] of [['2-3', 0], ['2-3', 3], ['3-1', 0]]) {
+    const lv = loadLevel(LEVELS.find((x) => x.id === id));
+    const all = solve(lv).moves;
+    const ready = async () => {
+      await slow.evaluate((text) => localStorage.setItem('malgil', text), JSON.stringify({ best, sound: false, going: { at: id, moves: all.slice(0, count) } }));
+      await slow.goto('about:blank');
+      await slow.goto(`${url}#${id}`);
+      await slow.focus(`.piece[data-at="${all[count]}"]`);
+    };
+    const still = async () => {
+      check(await slow.locator('.piece.moving, .flying').count() > 0, `${id}: 아직 움직이는 중이어야 함`);
+      await slow.waitForFunction(() => !document.querySelector('.piece.moving, .flying'));
+    };
+    const { tried: n, lost } = await tabDuring(slow, ready, () => slow.keyboard.press('Enter'), still);
+    check(n > 0, `${id}: 움직이는 동안 옮겨 갈 곳이 없음`);
+    check(lost.length === 0, `${id} ${count + 1}번째 수: 움직이는 동안 옮긴 초점을 잃음 ${lost.join(', ')}`);
+    moved += n;
+  }
+  console.log(`움직이는 동안 Tab 으로 ${moved}번 옮겨 봄`);
 }
 
 // 9. 저장소가 막히거나 꽉 차거나 망가져도 이번 방문의 기록과 설정은 남는지
@@ -501,8 +529,10 @@ if (main) {
     await page.waitForSelector('.play');
     const from = Number((await page.evaluate(() => location.hash)).split('/')[1]);
     await playOut(page, forgeEndless(from, 0), `${name} 끝없는 길`);
-    await page.click('[data-do=next]');
-    await page.waitForFunction((h) => location.hash === h && document.querySelector('.count b')?.textContent.startsWith('0'), `#road/${from}/2`);
+    await to(page, ''); // 다음 판을 누르지 않고 목록으로 나가도 푼 판은 지나간 것이다
+    check((await page.textContent('.modes a:nth-child(2)')).includes('지금 2판째 · 가장 멀리 간 기록 1판'), `${name}: 푼 끝없는 길이 다음 판으로 넘어가지 않음`);
+    await page.click('.modes a:nth-child(2)');
+    await page.waitForFunction((h) => location.hash === h && document.querySelector('.count b')?.textContent.startsWith('0'), `#road/${from}/2`, { timeout: 3000 });
     check(!(await page.textContent('.say')).includes('주소로 연 판'), `${name}: 내 끝없는 길이 주소로 연 판으로 바뀜`);
     await page.click(`.piece[data-at="${solve(forgeEndless(from, 1)).moves[0]}"]`);
     await to(page, '');

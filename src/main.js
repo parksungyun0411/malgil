@@ -92,7 +92,11 @@ function openEndless(seed, stage) {
     name: () => t.endless,
     note: () => (mine ? '' : t.otherRoad),
     next: () => go(`road/${seed}/${stage + 1}`),
-    onWin() { if (mine) store.set('longest', Math.max(store.get('longest'), stage)); },
+    onWin() {
+      if (!mine) return;
+      store.set('longest', Math.max(store.get('longest'), stage));
+      store.set('endless', roadAfter(store.get('endless'), seed, stage + 1)); // 다음 판을 누르지 않고 나가도 푼 판은 지나간 것이다
+    },
     after: () => '',
   });
 }
@@ -331,6 +335,7 @@ function press(i) {
     setSpot(el, r.to);
     el.classList.add('moving');
     later(170, () => {
+      if (there === document.activeElement) el.focus({ preventScroll: true }); // 합쳐져 사라지는 말에 가 있던 초점은 합친 말로 옮긴다
       there?.remove();
       dress(el, r.cells[r.to]);
       if (there) pop(el);

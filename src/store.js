@@ -79,7 +79,7 @@ export function nextDaily(done, n = 0) {
   return left.find((k) => k > n) ?? left[0];
 }
 
-/** 끝없는 길의 한 판을 연 뒤에 남길 내 길. 처음 연 길이거나 내 길의 다음 판일 때만 바뀌고, 남이 보낸 주소로는 바뀌지 않는다. */
+/** 끝없는 길의 한 판에 이르렀을 때 남길 내 길. 처음 연 길이거나 내 길의 다음 판일 때만 바뀌고, 남이 보낸 주소로는 바뀌지 않는다. */
 export function roadAfter(mine, seed, stage) {
   return !mine || (seed === mine.seed && stage === mine.stage + 1) ? { seed, stage } : mine;
 }
